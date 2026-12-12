@@ -716,15 +716,13 @@ fun AssistantScreen(
                                                             .padding(horizontal = 18.dp, vertical = 13.dp)
                                                             .testTag("user_message_${msg.id}")
                                                     ) {
-                                                        SelectionContainer {
-                                                            Text(
-                                                                text = msg.content,
-                                                                style = MaterialTheme.typography.bodyLarge.copy(
-                                                                    fontFamily = VoxSansFamily
-                                                                ),
-                                                                color = VoxWhite
-                                                            )
-                                                        }
+                                                        Text(
+                                                            text = msg.content,
+                                                            style = MaterialTheme.typography.bodyLarge.copy(
+                                                                fontFamily = VoxSansFamily
+                                                            ),
+                                                            color = VoxWhite
+                                                        )
                                                     }
 
                                                     DropdownMenu(

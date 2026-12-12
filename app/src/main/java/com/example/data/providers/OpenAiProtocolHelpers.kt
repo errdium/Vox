@@ -45,9 +45,19 @@ internal object OpenAiProtocolHelpers {
     fun mapHttpError(code: Int, body: String?): AIError {
         val extractedMessage = extractErrorMessage(body)
         return when (code) {
-            401, 403 -> AIError.InvalidApiKey(
-                extractedMessage ?: "Authentication failed (HTTP $code). Verify your API key."
-            )
+            401, 403 -> {
+                val hint = if (extractedMessage?.contains("Missing Authentication", ignoreCase = true) == true ||
+                    extractedMessage?.contains("auth", ignoreCase = true) == true
+                ) {
+                    " ($extractedMessage). Проверьте API-ключ в Настройках → AI Providers."
+                } else {
+                    ""
+                }
+                AIError.InvalidApiKey(
+                    (extractedMessage?.let { "$it$hint" }
+                        ?: "Authentication failed (HTTP $code). Verify your API key.")
+                )
+            }
             404, 405 -> AIError.UnsupportedEndpoint(
                 extractedMessage ?: "Endpoint not found or unsupported (HTTP $code)."
             )
@@ -513,17 +523,47 @@ internal object OpenAiProtocolHelpers {
         }
     }
 
+    fun normalizeApiKey(raw: String?): String? {
+        if (raw.isNullOrBlank()) return null
+        var cleaned = raw
+            .replace("\r", "")
+            .replace("\n", "")
+            .trim()
+            .trim('"', '\'')
+            .trim()
+        if (cleaned.startsWith("Bearer ", ignoreCase = true)) {
+            cleaned = cleaned.substring(7).trim()
+        }
+        return cleaned.takeIf { it.isNotEmpty() }
+    }
+
+    fun formatAuthorizationHeaderValue(rawValue: String): String {
+        val cleaned = rawValue.replace("\r", "").replace("\n", "").trim()
+        val hasScheme = cleaned.startsWith("Bearer ", ignoreCase = true) ||
+            cleaned.startsWith("Basic ", ignoreCase = true) ||
+            cleaned.startsWith("Token ", ignoreCase = true)
+        return if (hasScheme) cleaned else "Bearer $cleaned"
+    }
+
     fun Request.Builder.applyHeaders(
         apiKey: String?,
         extraHeaders: Map<String, String>
     ): Request.Builder {
-        if (!apiKey.isNullOrBlank()) {
-            header("Authorization", "Bearer ${apiKey.trim()}")
+        val cleanKey = normalizeApiKey(apiKey)
+        if (cleanKey != null) {
+            header("Authorization", "Bearer $cleanKey")
         }
         header("Content-Type", "application/json")
-        extraHeaders.forEach { (k, v) ->
-            if (k.isNotBlank() && !k.equals("Authorization", ignoreCase = true)) {
-                header(k.trim(), v.trim())
+        extraHeaders.forEach { (rawK, rawV) ->
+            val k = rawK.replace("\r", "").replace("\n", "").trim()
+            val v = rawV.replace("\r", "").replace("\n", "").trim()
+            if (k.isBlank() || v.isBlank()) return@forEach
+            if (k.equals("Authorization", ignoreCase = true)) {
+                if (cleanKey == null) {
+                    header("Authorization", formatAuthorizationHeaderValue(v))
+                }
+            } else {
+                header(k, v)
             }
         }
         return this

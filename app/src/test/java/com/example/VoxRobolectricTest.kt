@@ -3,6 +3,7 @@ package com.example
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -12,20 +13,38 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.AppSettingsStore
 import com.example.data.local.VoiceSelectionMode
+import com.example.data.providers.OpenAiProtocolHelpers
+import com.example.data.providers.OpenAiProtocolHelpers.applyHeaders
+import com.example.data.providers.custom.CustomProvider
 import com.example.data.tts.VoiceModelId
 import com.example.data.tts.VoiceModelRepository
 import com.example.data.tts.VoiceModelStatus
+import com.example.domain.ai.AIMessage
+import com.example.domain.ai.AIRequest
+import com.example.domain.ai.AIRole
+import com.example.domain.ai.ApiProtocol
+import com.example.domain.ai.ProviderConfig
+import com.example.domain.ai.ProviderPresetType
 import com.example.ui.settings.ModelManagerScreen
+import com.example.ui.settings.SettingsScreen
 import com.example.ui.settings.SettingsViewModel
+import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.VoxTheme
+import com.example.ui.theme.stringsFor
 import com.example.ui.translator.ModeSelectionScreen
 import com.example.ui.translator.TranslatorMode
 import com.example.ui.translator.TranslatorViewModel
 import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -208,6 +227,7 @@ class VoxRobolectricTest {
         }
         composeTestRule.waitForIdle()
 
+        composeTestRule.onNodeWithText("Kara").assertIsDisplayed()
         composeTestRule.onNodeWithText("Мгновенный перевод").assertIsDisplayed()
         composeTestRule.onNodeWithText("Чат с ИИ").assertIsDisplayed()
         composeTestRule.onNodeWithText("Настройки").assertIsDisplayed()
@@ -260,12 +280,12 @@ class VoxRobolectricTest {
             val initialGreeting = vm.uiState.value.greetingText
             composeTestRule.onNodeWithTag("assistant_greeting_text").assertIsDisplayed()
             composeTestRule.onNodeWithText(initialGreeting).assertIsDisplayed()
-            composeTestRule.onNodeWithText("Спросите VOX").assertIsDisplayed()
+            composeTestRule.onNodeWithText("Спросите Kara").assertIsDisplayed()
             composeTestRule.onNodeWithTag("assistant_menu_button").assertIsDisplayed()
             composeTestRule.onNodeWithTag("assistant_model_selector").assertIsDisplayed()
             composeTestRule.onNodeWithTag("assistant_new_chat_button").assertIsDisplayed()
             composeTestRule.onNodeWithTag("assistant_plus_button").assertIsDisplayed()
-            composeTestRule.onNodeWithTag("assistant_mic_button").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("assistant_mic_button").assertDoesNotExist()
             composeTestRule.onNodeWithTag("assistant_send_button").assertIsDisplayed()
             composeTestRule.onNodeWithContentDescription("Отправить").assertIsDisplayed()
 
@@ -283,7 +303,7 @@ class VoxRobolectricTest {
             assertEquals(true, reentryGreeting != nextGreeting)
 
             // Typing updates input while keeping Send arrow
-            composeTestRule.onNodeWithTag("assistant_prompt_input").performTextInput("Привет, VOX")
+            composeTestRule.onNodeWithTag("assistant_prompt_input").performTextInput("Привет, Kara")
             composeTestRule.waitForIdle()
             composeTestRule.onNodeWithContentDescription("Отправить").assertIsDisplayed()
         }
@@ -349,5 +369,88 @@ class VoxRobolectricTest {
             assertEquals("Исходный текст сообщения", vm.uiState.value.inputText)
             assertEquals(userMsgId, vm.uiState.value.editingMessageId)
         }
+    }
+
+    @Test
+    fun `OpenAiProtocolHelpers normalizes Bearer prefix and CustomProvider blocks unauthenticated remote calls`() = runBlocking {
+        // Deduplicate pasted "Bearer " prefix and strip whitespace/newlines
+        val req1 = Request.Builder()
+            .url("https://api.example.com/v1/chat/completions")
+            .applyHeaders("  \"Bearer sk-test-123\n\"  ", emptyMap())
+            .build()
+        assertEquals("Bearer sk-test-123", req1.header("Authorization"))
+
+        // Preserve custom Authorization header when apiKey is null
+        val req2 = Request.Builder()
+            .url("https://api.example.com/v1/chat/completions")
+            .applyHeaders(null, mapOf("Authorization" to "sk-custom-456"))
+            .build()
+        assertEquals("Bearer sk-custom-456", req2.header("Authorization"))
+
+        // CustomProvider requires credentials for remote HTTPS endpoints instead of sending empty headers
+        val remoteCustom = CustomProvider(
+            okHttpClient = OkHttpClient(),
+            config = ProviderConfig(
+                id = "custom_remote",
+                displayName = "Remote Test",
+                presetType = ProviderPresetType.CUSTOM,
+                baseUrl = "https://remote.example.com/v1",
+                protocol = ApiProtocol.OPENAI_CHAT_COMPLETIONS
+            )
+        )
+        val res = remoteCustom.complete(
+            request = AIRequest(
+                modelId = "gpt-4.1",
+                messages = listOf(AIMessage(AIRole.USER, "Hi"))
+            ),
+            apiKey = null
+        )
+        assertTrue(res.isFailure)
+    }
+
+    @Test
+    fun `SettingsScreen switches AppLanguage between Russian and English dynamically`() {
+        val app = ApplicationProvider.getApplicationContext<VoxApplication>()
+        val c = app.container
+        runBlocking {
+            c.settingsStore.setAppLanguage(com.example.data.local.AppLanguage.RUSSIAN)
+        }
+        val settingsVm = SettingsViewModel(
+            aiProviderManager = c.aiProviderManager,
+            settingsStore = c.settingsStore,
+            voiceModelRepository = c.voiceModelRepository,
+            ttsManager = c.ttsManager,
+            translationManager = c.translationManager
+        )
+
+        composeTestRule.setContent {
+            val snap by c.aiProviderManager.settingsFlow.collectAsStateWithLifecycle()
+            CompositionLocalProvider(LocalAppStrings provides stringsFor(snap.appLanguage)) {
+                VoxTheme {
+                    SettingsScreen(
+                        viewModel = settingsVm,
+                        onBack = {},
+                        onOpenModelManager = {}
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Язык интерфейса").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("app_language_en").performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            composeTestRule.onAllNodesWithText("Interface language").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        composeTestRule.onNodeWithText("Interface language").assertIsDisplayed()
+        composeTestRule.onNodeWithText("AI Core & Settings").assertIsDisplayed()
+
+        // Switch back to Russian so default preference stays clean
+        composeTestRule.onNodeWithTag("app_language_ru").performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            composeTestRule.onAllNodesWithText("Язык интерфейса").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithText("Язык интерфейса").assertIsDisplayed()
     }
 }

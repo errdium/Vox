@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import com.example.domain.ai.ApiProtocol
 import com.example.domain.ai.ProviderConfig
 import com.example.ui.theme.LiquidGlassPillButton
+import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.VoxBlueAccent
 import com.example.ui.theme.VoxBlueAccentBright
 import com.example.ui.theme.VoxBlueGrayCard
@@ -53,6 +54,7 @@ fun CustomProviderEditorDialog(
         apiKey: String?
     ) -> Unit
 ) {
+    val strings = LocalAppStrings.current
     var displayName by remember { mutableStateOf(existingConfig?.displayName ?: "") }
     var baseUrl by remember { mutableStateOf(existingConfig?.baseUrl ?: "") }
     var protocol by remember {
@@ -82,7 +84,7 @@ fun CustomProviderEditorDialog(
         shape = RoundedCornerShape(32.dp),
         title = {
             Text(
-                text = if (existingConfig == null) "Новый Custom Provider" else "Редактировать провайдер",
+                text = if (existingConfig == null) strings.newCustomProviderTitle else strings.editCustomProviderTitle,
                 color = VoxWhite,
                 style = MaterialTheme.typography.titleMedium.copy(fontFamily = VoxSansFamily)
             )
@@ -97,7 +99,7 @@ fun CustomProviderEditorDialog(
                 OutlinedTextField(
                     value = displayName,
                     onValueChange = { displayName = it; validationError = null },
-                    label = { Text("Название провайдера", color = VoxTextSecondary, fontFamily = VoxSansFamily) },
+                    label = { Text(strings.providerNameLabel, color = VoxTextSecondary, fontFamily = VoxSansFamily) },
                     placeholder = { Text("e.g. Local Ollama / Custom Gateway", color = VoxTextMuted, fontFamily = VoxSansFamily) },
                     singleLine = true,
                     shape = fieldShape,
@@ -108,7 +110,7 @@ fun CustomProviderEditorDialog(
                 OutlinedTextField(
                     value = baseUrl,
                     onValueChange = { baseUrl = it; validationError = null },
-                    label = { Text("API Base URL", color = VoxTextSecondary, fontFamily = VoxSansFamily) },
+                    label = { Text(strings.apiBaseUrlLabel, color = VoxTextSecondary, fontFamily = VoxSansFamily) },
                     placeholder = { Text("https://api.example.com/v1", color = VoxTextMuted, fontFamily = VoxSansFamily) },
                     singleLine = true,
                     shape = fieldShape,
@@ -116,7 +118,7 @@ fun CustomProviderEditorDialog(
                     modifier = Modifier.fillMaxWidth().testTag("custom_provider_url")
                 )
 
-                Text("API Протокол", style = MaterialTheme.typography.labelMedium.copy(fontFamily = VoxSansFamily), color = VoxTextSecondary)
+                Text(strings.apiProtocolLabel, style = MaterialTheme.typography.labelMedium.copy(fontFamily = VoxSansFamily), color = VoxTextSecondary)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = protocol == ApiProtocol.OPENAI_CHAT_COMPLETIONS,
@@ -143,7 +145,7 @@ fun CustomProviderEditorDialog(
                 OutlinedTextField(
                     value = apiKey,
                     onValueChange = { apiKey = it },
-                    label = { Text("API Key (необязательно для локальных)", color = VoxTextSecondary, fontFamily = VoxSansFamily) },
+                    label = { Text(strings.apiKeyOptionalLabel, color = VoxTextSecondary, fontFamily = VoxSansFamily) },
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
                     shape = fieldShape,
@@ -154,7 +156,7 @@ fun CustomProviderEditorDialog(
                 OutlinedTextField(
                     value = modelId,
                     onValueChange = { modelId = it },
-                    label = { Text("Начальный Model ID (опционально)", color = VoxTextSecondary, fontFamily = VoxSansFamily) },
+                    label = { Text(strings.initialModelIdLabel, color = VoxTextSecondary, fontFamily = VoxSansFamily) },
                     singleLine = true,
                     shape = fieldShape,
                     colors = fieldColors,
@@ -164,7 +166,7 @@ fun CustomProviderEditorDialog(
                 OutlinedTextField(
                     value = customHeadersRaw,
                     onValueChange = { customHeadersRaw = it },
-                    label = { Text("Доп. заголовки (Header: Value на строку)", color = VoxTextSecondary, fontFamily = VoxSansFamily) },
+                    label = { Text(strings.customHeadersLabel, color = VoxTextSecondary, fontFamily = VoxSansFamily) },
                     minLines = 2,
                     maxLines = 4,
                     shape = fieldShape,
@@ -210,12 +212,12 @@ fun CustomProviderEditorDialog(
                 shape = CircleShape,
                 modifier = Modifier.testTag("save_custom_provider_button")
             ) {
-                Text("Сохранить", fontFamily = VoxSansFamily)
+                Text(strings.saveBtn, fontFamily = VoxSansFamily)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Отмена", color = VoxTextSecondary, fontFamily = VoxSansFamily)
+                Text(strings.cancelBtn, color = VoxTextSecondary, fontFamily = VoxSansFamily)
             }
         }
     )

@@ -129,7 +129,7 @@ class VoiceModelDownloadWorker(
     ) {
         val request = Request.Builder()
             .url(url)
-            .header("User-Agent", "VOX-Android-TTS-Downloader/1.0")
+            .header("User-Agent", "Kara-Android-TTS-Downloader/1.0")
             .get()
             .build()
 

@@ -4,20 +4,23 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -76,6 +79,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.local.AppLanguage
 import com.example.data.local.TranslationBackendMode
 import com.example.data.local.VoiceSelectionMode
 import com.example.data.tts.VoiceModelId
@@ -85,10 +89,13 @@ import com.example.domain.ai.AIProvider
 import com.example.domain.ai.ProviderConfig
 import com.example.domain.ai.ProviderConnectionStatus
 import com.example.domain.ai.ProviderPresetType
+import com.example.ui.theme.AdaptiveContainer
+import com.example.ui.theme.AppStrings
 import com.example.ui.theme.LiquidGlassCard
 import com.example.ui.theme.LiquidGlassCircleButton
 import com.example.ui.theme.LiquidGlassPillButton
 import com.example.ui.theme.LiquidGlassScreenBackdrop
+import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.VoxBlueAccent
 import com.example.ui.theme.VoxBlueAccentBright
 import com.example.ui.theme.VoxBlueGrayCard
@@ -110,6 +117,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onOpenModelManager: (String) -> Unit
 ) {
+    val strings = LocalAppStrings.current
     val providers by viewModel.providers.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val statuses by viewModel.connectionStatuses.collectAsStateWithLifecycle()
@@ -146,6 +154,589 @@ fun SettingsScreen(
     var timeoutValue by remember(settings.requestTimeoutSeconds) { mutableIntStateOf(settings.requestTimeoutSeconds) }
     var streamEnabled by remember(settings.streamResponses) { mutableStateOf(settings.streamResponses) }
 
+    @OptIn(ExperimentalLayoutApi::class)
+    fun LazyListScope.addPrimarySettingsColumnItems() {
+        // 0. APP LANGUAGE
+        item(key = "app_language_section") {
+            SectionTitle(strings.appLanguageSection)
+            LiquidGlassCard(
+                shape = RoundedCornerShape(30.dp),
+                tint = VoxDarkGray,
+                tintAlpha = 0.78f,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = strings.appLanguageLabel,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = VoxSansFamily
+                        ),
+                        color = VoxWhite
+                    )
+                    Text(
+                        text = strings.appLanguageHint,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = VoxSansFamily),
+                        color = VoxTextSecondary
+                    )
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AppLanguage.entries.forEach { lang ->
+                            val selected = settings.appLanguage == lang
+                            val tag = if (lang == AppLanguage.RUSSIAN) "app_language_ru" else "app_language_en"
+                            FilterChip(
+                                selected = selected,
+                                onClick = { viewModel.setAppLanguage(lang) },
+                                shape = CircleShape,
+                                label = {
+                                    Text(
+                                        text = lang.nativeLabel,
+                                        fontFamily = VoxSansFamily,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = VoxBlueAccent,
+                                    selectedLabelColor = VoxWhite,
+                                    containerColor = VoxDarkGrayElevated,
+                                    labelColor = VoxTextSecondary
+                                ),
+                                modifier = Modifier.testTag(tag)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 1. ACTIVE CONFIGURATION
+        item(key = "active_config_section") {
+            SectionTitle(strings.activeConfigSection)
+            LiquidGlassCard(
+                shape = RoundedCornerShape(30.dp),
+                tint = VoxBlueGrayCard,
+                tintAlpha = 0.78f,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(18.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = activeProvider?.config?.displayName ?: "—",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = VoxSansFamily
+                            ),
+                            color = VoxWhite
+                        )
+                        ConnectionBadge(activeStatus)
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Model ID: ${activeModelId.ifBlank { strings.modelNotSelected }}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = VoxSansFamily),
+                        color = VoxWhite.copy(alpha = 0.9f)
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+                    LiquidGlassPillButton(
+                        onClick = {
+                            activeProvider?.let { onOpenModelManager(it.config.id) }
+                        },
+                        shape = CircleShape,
+                        containerColor = VoxBlueAccent,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("open_active_model_manager")
+                    ) {
+                        Text(
+                            text = strings.modelManagementBtn,
+                            fontFamily = VoxSansFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+            }
+        }
+
+        // 2. AI PROVIDERS & API KEY MANAGEMENT
+        item(key = "providers_header") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SectionTitle(strings.providersAndKeysSection)
+                LiquidGlassPillButton(
+                    onClick = {
+                        editingCustomConfig = null
+                        showCustomDialog = true
+                    },
+                    shape = CircleShape,
+                    containerColor = Color(0xFF1A2542),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    modifier = Modifier.testTag("add_custom_provider_button")
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, tint = VoxBlueAccentBright, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(strings.customProviderBtn, color = VoxBlueAccentBright, fontSize = 13.sp, fontFamily = VoxSansFamily)
+                }
+            }
+        }
+
+        items(providers, key = { it.config.id }) { provider ->
+            ProviderCredentialCard(
+                provider = provider,
+                strings = strings,
+                isActive = provider.config.id == settings.activeProviderId,
+                activeModelId = settings.activeModelFor(provider.config.id),
+                maskedKey = maskedKeys[provider.config.id],
+                status = statuses[provider.config.id] ?: ProviderConnectionStatus.UNTESTED,
+                statusMessage = statusMessages[provider.config.id],
+                onSelectProvider = { viewModel.selectActiveProvider(provider.config.id) },
+                onOpenModels = { onOpenModelManager(provider.config.id) },
+                onSaveKey = { viewModel.saveApiKey(provider.config.id, it) },
+                onDeleteKey = { viewModel.deleteApiKey(provider.config.id) },
+                onTestConnection = { pendingKey ->
+                    viewModel.testConnection(provider.config.id, pendingKey)
+                },
+                onEditCustom = if (provider.config.presetType == ProviderPresetType.CUSTOM) {
+                    {
+                        editingCustomConfig = provider.config
+                        showCustomDialog = true
+                    }
+                } else null,
+                onDeleteCustom = if (provider.config.presetType == ProviderPresetType.CUSTOM) {
+                    { viewModel.deleteCustomProvider(provider.config.id) }
+                } else null
+            )
+        }
+
+        // Security disclosure
+        item(key = "security_disclosure") {
+            LiquidGlassCard(
+                shape = RoundedCornerShape(28.dp),
+                tint = VoxDarkGray,
+                tintAlpha = 0.72f,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Security,
+                        contentDescription = null,
+                        tint = VoxTextSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = strings.securityDisclosure,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = VoxSansFamily),
+                        color = VoxTextSecondary
+                    )
+                }
+            }
+        }
+    }
+
+    @OptIn(ExperimentalLayoutApi::class)
+    fun LazyListScope.addSecondarySettingsColumnItems() {
+        // 3. AI PARAMETERS
+        item(key = "ai_parameters_section") {
+            val caps = activeProvider?.capabilities
+            SectionTitle(strings.aiParametersSection)
+            LiquidGlassCard(
+                shape = RoundedCornerShape(30.dp),
+                tint = VoxDarkGray,
+                tintAlpha = 0.78f,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (caps?.supportsTemperature != false) {
+                        Column {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("Temperature", color = VoxWhite, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = VoxSansFamily))
+                                Text(
+                                    text = String.format("%.2f", tempSlider),
+                                    color = VoxBlueAccentBright,
+                                    fontFamily = VoxSansFamily,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Slider(
+                                value = tempSlider,
+                                onValueChange = { tempSlider = it },
+                                onValueChangeFinished = {
+                                    viewModel.updateAIParameters(tempSlider, maxTokensValue, streamEnabled, timeoutValue)
+                                },
+                                valueRange = 0f..2f,
+                                colors = SliderDefaults.colors(thumbColor = VoxBlueAccentBright, activeTrackColor = VoxBlueAccent)
+                            )
+                        }
+                    }
+
+                    if (caps?.supportsMaxTokens != false) {
+                        Column {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("Maximum output tokens", color = VoxWhite, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = VoxSansFamily))
+                                Text(
+                                    text = "$maxTokensValue",
+                                    color = VoxBlueAccentBright,
+                                    fontFamily = VoxSansFamily,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Slider(
+                                value = maxTokensValue.toFloat(),
+                                onValueChange = { maxTokensValue = it.toInt() },
+                                onValueChangeFinished = {
+                                    viewModel.updateAIParameters(tempSlider, maxTokensValue, streamEnabled, timeoutValue)
+                                },
+                                valueRange = 256f..8192f,
+                                colors = SliderDefaults.colors(thumbColor = VoxBlueAccentBright, activeTrackColor = VoxBlueAccent)
+                            )
+                        }
+                    }
+
+                    if (caps?.supportsStreaming != false) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Streaming responses", color = VoxWhite, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = VoxSansFamily))
+                                Text(strings.streamingSub, color = VoxTextSecondary, style = MaterialTheme.typography.bodySmall.copy(fontFamily = VoxSansFamily))
+                            }
+                            Switch(
+                                checked = streamEnabled,
+                                onCheckedChange = {
+                                    streamEnabled = it
+                                    viewModel.updateAIParameters(tempSlider, maxTokensValue, it, timeoutValue)
+                                },
+                                colors = SwitchDefaults.colors(checkedTrackColor = VoxBlueAccent)
+                            )
+                        }
+                    }
+
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Request timeout", color = VoxWhite, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = VoxSansFamily))
+                            Text(
+                                text = "${timeoutValue}s",
+                                color = VoxBlueAccentBright,
+                                fontFamily = VoxSansFamily,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Slider(
+                            value = timeoutValue.toFloat(),
+                            onValueChange = { timeoutValue = it.toInt() },
+                            onValueChangeFinished = {
+                                viewModel.updateAIParameters(tempSlider, maxTokensValue, streamEnabled, timeoutValue)
+                            },
+                            valueRange = 15f..180f,
+                            colors = SliderDefaults.colors(thumbColor = VoxBlueAccentBright, activeTrackColor = VoxBlueAccent)
+                        )
+                    }
+                }
+            }
+        }
+
+        // 4. TRANSLATION ENGINE
+        item(key = "translation_engine_section") {
+            SectionTitle(strings.translationEngineSection)
+            LiquidGlassCard(
+                shape = RoundedCornerShape(30.dp),
+                tint = VoxDarkGray,
+                tintAlpha = 0.78f,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = settings.translationBackendMode == TranslationBackendMode.AI_CORE,
+                            onClick = {
+                                viewModel.updateTranslationSettings(
+                                    TranslationBackendMode.AI_CORE,
+                                    settings.useSeparateTranslationProvider,
+                                    settings.translationProviderId,
+                                    settings.translationModelId
+                                )
+                            },
+                            shape = CircleShape,
+                            label = { Text(strings.aiCoreOnline, fontFamily = VoxSansFamily) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = VoxBlueGrayCard,
+                                selectedLabelColor = VoxWhite
+                            )
+                        )
+                        FilterChip(
+                            selected = settings.translationBackendMode == TranslationBackendMode.MLKIT_OFFLINE,
+                            onClick = {
+                                viewModel.updateTranslationSettings(
+                                    TranslationBackendMode.MLKIT_OFFLINE,
+                                    settings.useSeparateTranslationProvider,
+                                    settings.translationProviderId,
+                                    settings.translationModelId
+                                )
+                            },
+                            shape = CircleShape,
+                            label = { Text(strings.mlKitOffline, fontFamily = VoxSansFamily) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = VoxBlueGrayCard,
+                                selectedLabelColor = VoxWhite
+                            )
+                        )
+                    }
+
+                    if (settings.translationBackendMode == TranslationBackendMode.AI_CORE) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(strings.separateTranslationModel, color = VoxWhite, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = VoxSansFamily))
+                                Text(strings.separateTranslationModelSub, color = VoxTextSecondary, style = MaterialTheme.typography.bodySmall.copy(fontFamily = VoxSansFamily))
+                            }
+                            Switch(
+                                checked = settings.useSeparateTranslationProvider,
+                                onCheckedChange = { checked ->
+                                    viewModel.updateTranslationSettings(
+                                        settings.translationBackendMode,
+                                        checked,
+                                        settings.translationProviderId,
+                                        settings.translationModelId
+                                    )
+                                },
+                                colors = SwitchDefaults.colors(checkedTrackColor = VoxBlueAccent)
+                            )
+                        }
+                        if (settings.useSeparateTranslationProvider) {
+                            var transModelInput by remember(settings.translationModelId) {
+                                mutableStateOf(settings.translationModelId)
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                providers.forEach { p ->
+                                    FilterChip(
+                                        selected = settings.translationProviderId == p.config.id,
+                                        onClick = {
+                                            viewModel.updateTranslationSettings(
+                                                settings.translationBackendMode,
+                                                true,
+                                                p.config.id,
+                                                transModelInput
+                                            )
+                                        },
+                                        shape = CircleShape,
+                                        label = { Text(p.config.displayName, fontSize = 11.sp, fontFamily = VoxSansFamily) }
+                                    )
+                                }
+                            }
+                            OutlinedTextField(
+                                value = transModelInput,
+                                onValueChange = {
+                                    transModelInput = it
+                                    viewModel.updateTranslationSettings(
+                                        settings.translationBackendMode,
+                                        true,
+                                        settings.translationProviderId,
+                                        it
+                                    )
+                                },
+                                label = { Text("Translation Model ID", color = VoxTextSecondary, fontFamily = VoxSansFamily) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(22.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = VoxBlueAccent,
+                                    unfocusedBorderColor = VoxDivider,
+                                    focusedTextColor = VoxWhite,
+                                    unfocusedTextColor = VoxWhite
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = if (offlineTransStatus.isFullyReadyOffline) {
+                                strings.offlinePacksReady
+                            } else {
+                                strings.offlinePacksMissing
+                            },
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = VoxSansFamily),
+                            color = if (offlineTransStatus.isFullyReadyOffline) VoxSuccess else VoxWarning
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            LiquidGlassPillButton(
+                                onClick = { viewModel.downloadOfflineTranslationPacks() },
+                                enabled = !offlineTransStatus.isDownloading,
+                                containerColor = VoxBlueAccent,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = if (offlineTransStatus.isDownloading) strings.downloading
+                                    else if (offlineTransStatus.isFullyReadyOffline) strings.updatePacks
+                                    else strings.downloadRuEnPacks,
+                                    fontFamily = VoxSansFamily
+                                )
+                            }
+                            if (offlineTransStatus.isFullyReadyOffline) {
+                                LiquidGlassPillButton(
+                                    onClick = { viewModel.deleteOfflineTranslationPacks() },
+                                    containerColor = VoxDarkGrayElevated
+                                ) {
+                                    Text(strings.deleteBtn, color = VoxError, fontFamily = VoxSansFamily)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 5. VOICE MODELS (IN-APP HUGGING FACE DOWNLOADER + SHERPA-ONNX PIPER TTS)
+        item(key = "voice_models_header") {
+            SectionTitle(strings.voiceModelsSection)
+        }
+
+        items(VoiceModelId.entries, key = { it.id }) { spec ->
+            val vmState = voiceModels[spec] ?: VoiceModelState(spec = spec)
+            VoiceModelCard(
+                state = vmState,
+                strings = strings,
+                onDownload = { viewModel.downloadVoiceModel(spec) },
+                onRedownload = { viewModel.redownloadVoiceModel(spec) },
+                onCancel = { viewModel.cancelVoiceModelDownload(spec) },
+                onDelete = { viewModel.deleteVoiceModel(spec) },
+                onTest = { viewModel.testVoiceModel(spec) }
+            )
+        }
+
+        // TTS Playback Preferences
+        item(key = "tts_preferences") {
+            LiquidGlassCard(
+                shape = RoundedCornerShape(30.dp),
+                tint = VoxDarkGray,
+                tintAlpha = 0.78f,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = strings.piperSettingsTitle,
+                        style = MaterialTheme.typography.titleSmall.copy(fontFamily = VoxSansFamily),
+                        color = VoxWhite
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(strings.autoSpeakAssistant, color = VoxWhite, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = VoxSansFamily))
+                        Switch(
+                            checked = settings.autoSpeakAssistant,
+                            onCheckedChange = { viewModel.updateTtsSettings(autoSpeakAssistant = it) },
+                            colors = SwitchDefaults.colors(checkedTrackColor = VoxBlueAccent)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(strings.autoSpeakTranslator, color = VoxWhite, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = VoxSansFamily))
+                        Switch(
+                            checked = settings.autoSpeakTranslator,
+                            onCheckedChange = { viewModel.updateTtsSettings(autoSpeakTranslator = it) },
+                            colors = SwitchDefaults.colors(checkedTrackColor = VoxBlueAccent)
+                        )
+                    }
+
+                    Text(strings.voiceSelectionLabel, color = VoxTextSecondary, style = MaterialTheme.typography.labelMedium.copy(fontFamily = VoxSansFamily))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        VoiceSelectionMode.entries.forEach { mode ->
+                            val label = when (mode) {
+                                VoiceSelectionMode.AUTO -> strings.voiceAuto
+                                VoiceSelectionMode.RUSSIAN_IRINA -> "Irina (RU)"
+                                VoiceSelectionMode.ENGLISH_LESSAC -> "Lessac (EN)"
+                            }
+                            FilterChip(
+                                selected = settings.voiceSelectionMode == mode,
+                                onClick = { viewModel.updateTtsSettings(voiceSelectionMode = mode) },
+                                shape = CircleShape,
+                                label = { Text(label, fontSize = 12.sp, fontFamily = VoxSansFamily) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = VoxBlueGrayCard,
+                                    selectedLabelColor = VoxWhite
+                                )
+                            )
+                        }
+                    }
+
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(strings.speechSpeedLabel, color = VoxWhite, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = VoxSansFamily))
+                            Text(
+                                text = String.format("%.2fx", settings.speechSpeed),
+                                color = VoxBlueAccentBright,
+                                fontFamily = VoxSansFamily,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Slider(
+                            value = settings.speechSpeed,
+                            onValueChange = { viewModel.updateTtsSettings(speechSpeed = it) },
+                            valueRange = 0.6f..1.6f,
+                            colors = SliderDefaults.colors(thumbColor = VoxBlueAccentBright, activeTrackColor = VoxBlueAccent)
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(24.dp))
+        }
+    }
+
     Scaffold(
         containerColor = VoxDeepBlack,
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -158,30 +749,30 @@ fun SettingsScreen(
         ) {
             LiquidGlassScreenBackdrop()
 
-            Box(
+            AdaptiveContainer(
                 modifier = Modifier
                     .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding(),
-                contentAlignment = Alignment.TopCenter
-            ) {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .widthIn(max = 720.dp)
-                        .padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    .safeDrawingPadding()
+            ) { metrics ->
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.TopCenter
                 ) {
-                    item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .widthIn(max = if (metrics.useTwoPane) 1140.dp else 720.dp)
+                            .padding(horizontal = 16.dp)
+                    ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 10.dp),
+                                .padding(top = if (metrics.isCompactHeight) 6.dp else 10.dp, bottom = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             LiquidGlassCircleButton(
                                 onClick = onBack,
-                                contentDescription = "Назад",
+                                contentDescription = strings.back,
                                 size = 46.dp,
                                 modifier = Modifier.testTag("settings_back_button")
                             ) {
@@ -193,516 +784,51 @@ fun SettingsScreen(
                             }
                             Spacer(modifier = Modifier.width(12.dp))
                             Text(
-                                text = "AI Core и Настройки",
+                                text = strings.settingsHeader,
                                 style = MaterialTheme.typography.titleLarge.copy(fontFamily = VoxSansFamily),
                                 color = VoxWhite
                             )
                         }
-                    }
 
-                    // 1. ACTIVE CONFIGURATION
-                    item {
-                        SectionTitle("ACTIVE CONFIGURATION")
-                        LiquidGlassCard(
-                            shape = RoundedCornerShape(30.dp),
-                            tint = VoxBlueGrayCard,
-                            tintAlpha = 0.78f,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(18.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = activeProvider?.config?.displayName ?: "—",
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontFamily = VoxSansFamily
-                                        ),
-                                        color = VoxWhite
-                                    )
-                                    ConnectionBadge(activeStatus)
-                                }
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = "Model ID: ${activeModelId.ifBlank { "Не выбрана" }}",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = VoxSansFamily),
-                                    color = VoxWhite.copy(alpha = 0.9f)
-                                )
-                                Spacer(modifier = Modifier.height(14.dp))
-                                LiquidGlassPillButton(
-                                    onClick = {
-                                        activeProvider?.let { onOpenModelManager(it.config.id) }
-                                    },
-                                    shape = CircleShape,
-                                    containerColor = VoxBlueAccent,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("open_active_model_manager")
-                                ) {
-                                    Text(
-                                        text = "MODEL MANAGEMENT (FETCH / MANUAL ID)",
-                                        fontFamily = VoxSansFamily,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 13.sp
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // 2. AI PROVIDERS & API KEY MANAGEMENT
-                    item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            SectionTitle("AI PROVIDERS & API KEYS")
-                            LiquidGlassPillButton(
-                                onClick = {
-                                    editingCustomConfig = null
-                                    showCustomDialog = true
-                                },
-                                shape = CircleShape,
-                                containerColor = Color(0xFF1A2542),
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                                modifier = Modifier.testTag("add_custom_provider_button")
-                            ) {
-                                Icon(Icons.Rounded.Add, contentDescription = null, tint = VoxBlueAccentBright, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Custom Provider", color = VoxBlueAccentBright, fontSize = 13.sp, fontFamily = VoxSansFamily)
-                            }
-                        }
-                    }
-
-                    items(providers, key = { it.config.id }) { provider ->
-                        ProviderCredentialCard(
-                            provider = provider,
-                            isActive = provider.config.id == settings.activeProviderId,
-                            activeModelId = settings.activeModelFor(provider.config.id),
-                            maskedKey = maskedKeys[provider.config.id],
-                            status = statuses[provider.config.id] ?: ProviderConnectionStatus.UNTESTED,
-                            statusMessage = statusMessages[provider.config.id],
-                            onSelectProvider = { viewModel.selectActiveProvider(provider.config.id) },
-                            onOpenModels = { onOpenModelManager(provider.config.id) },
-                            onSaveKey = { viewModel.saveApiKey(provider.config.id, it) },
-                            onDeleteKey = { viewModel.deleteApiKey(provider.config.id) },
-                            onTestConnection = { viewModel.testConnection(provider.config.id) },
-                            onEditCustom = if (provider.config.presetType == ProviderPresetType.CUSTOM) {
-                                {
-                                    editingCustomConfig = provider.config
-                                    showCustomDialog = true
-                                }
-                            } else null,
-                            onDeleteCustom = if (provider.config.presetType == ProviderPresetType.CUSTOM) {
-                                { viewModel.deleteCustomProvider(provider.config.id) }
-                            } else null
-                        )
-                    }
-
-                    // Security disclosure
-                    item {
-                        LiquidGlassCard(
-                            shape = RoundedCornerShape(28.dp),
-                            tint = VoxDarkGray,
-                            tintAlpha = 0.72f,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
+                        if (metrics.useTwoPane) {
                             Row(
-                                modifier = Modifier.padding(16.dp),
-                                verticalAlignment = Alignment.Top
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(20.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Security,
-                                    contentDescription = null,
-                                    tint = VoxTextSecondary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(
-                                    text = "API-ключи шифруются локально через Android Keystore (AES-256-GCM) отдельно для каждого провайдера. Локальное шифрование защищает данные на стандартных устройствах, но на скомпрометированном/root устройстве ключ может быть извлечён; для продакшена рекомендуется использовать защищённый backend-прокси.",
-                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = VoxSansFamily),
-                                    color = VoxTextSecondary
-                                )
-                            }
-                        }
-                    }
-
-                    // 3. AI PARAMETERS
-                    item {
-                        val caps = activeProvider?.capabilities
-                        SectionTitle("AI PARAMETERS")
-                        LiquidGlassCard(
-                            shape = RoundedCornerShape(30.dp),
-                            tint = VoxDarkGray,
-                            tintAlpha = 0.78f,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(18.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                if (caps?.supportsTemperature != false) {
-                                    Column {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            Text("Temperature", color = VoxWhite, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = VoxSansFamily))
-                                            Text(
-                                                text = String.format("%.2f", tempSlider),
-                                                color = VoxBlueAccentBright,
-                                                fontFamily = VoxSansFamily,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                        }
-                                        Slider(
-                                            value = tempSlider,
-                                            onValueChange = { tempSlider = it },
-                                            onValueChangeFinished = {
-                                                viewModel.updateAIParameters(tempSlider, maxTokensValue, streamEnabled, timeoutValue)
-                                            },
-                                            valueRange = 0f..2f,
-                                            colors = SliderDefaults.colors(thumbColor = VoxBlueAccentBright, activeTrackColor = VoxBlueAccent)
-                                        )
-                                    }
-                                }
-
-                                if (caps?.supportsMaxTokens != false) {
-                                    Column {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            Text("Maximum output tokens", color = VoxWhite, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = VoxSansFamily))
-                                            Text(
-                                                text = "$maxTokensValue",
-                                                color = VoxBlueAccentBright,
-                                                fontFamily = VoxSansFamily,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                        }
-                                        Slider(
-                                            value = maxTokensValue.toFloat(),
-                                            onValueChange = { maxTokensValue = it.toInt() },
-                                            onValueChangeFinished = {
-                                                viewModel.updateAIParameters(tempSlider, maxTokensValue, streamEnabled, timeoutValue)
-                                            },
-                                            valueRange = 256f..8192f,
-                                            colors = SliderDefaults.colors(thumbColor = VoxBlueAccentBright, activeTrackColor = VoxBlueAccent)
-                                        )
-                                    }
-                                }
-
-                                if (caps?.supportsStreaming != false) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text("Streaming responses", color = VoxWhite, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = VoxSansFamily))
-                                            Text("Потоковый вывод текста (SSE)", color = VoxTextSecondary, style = MaterialTheme.typography.bodySmall.copy(fontFamily = VoxSansFamily))
-                                        }
-                                        Switch(
-                                            checked = streamEnabled,
-                                            onCheckedChange = {
-                                                streamEnabled = it
-                                                viewModel.updateAIParameters(tempSlider, maxTokensValue, it, timeoutValue)
-                                            },
-                                            colors = SwitchDefaults.colors(checkedTrackColor = VoxBlueAccent)
-                                        )
-                                    }
-                                }
-
-                                Column {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text("Request timeout", color = VoxWhite, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = VoxSansFamily))
-                                        Text(
-                                            text = "${timeoutValue}s",
-                                            color = VoxBlueAccentBright,
-                                            fontFamily = VoxSansFamily,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    }
-                                    Slider(
-                                        value = timeoutValue.toFloat(),
-                                        onValueChange = { timeoutValue = it.toInt() },
-                                        onValueChangeFinished = {
-                                            viewModel.updateAIParameters(tempSlider, maxTokensValue, streamEnabled, timeoutValue)
-                                        },
-                                        valueRange = 15f..180f,
-                                        colors = SliderDefaults.colors(thumbColor = VoxBlueAccentBright, activeTrackColor = VoxBlueAccent)
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // 4. TRANSLATION ENGINE
-                    item {
-                        SectionTitle("TRANSLATION ENGINE")
-                        LiquidGlassCard(
-                            shape = RoundedCornerShape(30.dp),
-                            tint = VoxDarkGray,
-                            tintAlpha = 0.78f,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(18.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    FilterChip(
-                                        selected = settings.translationBackendMode == TranslationBackendMode.AI_CORE,
-                                        onClick = {
-                                            viewModel.updateTranslationSettings(
-                                                TranslationBackendMode.AI_CORE,
-                                                settings.useSeparateTranslationProvider,
-                                                settings.translationProviderId,
-                                                settings.translationModelId
-                                            )
-                                        },
-                                        shape = CircleShape,
-                                        label = { Text("AI Core (онлайн)", fontFamily = VoxSansFamily) },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = VoxBlueGrayCard,
-                                            selectedLabelColor = VoxWhite
-                                        )
-                                    )
-                                    FilterChip(
-                                        selected = settings.translationBackendMode == TranslationBackendMode.MLKIT_OFFLINE,
-                                        onClick = {
-                                            viewModel.updateTranslationSettings(
-                                                TranslationBackendMode.MLKIT_OFFLINE,
-                                                settings.useSeparateTranslationProvider,
-                                                settings.translationProviderId,
-                                                settings.translationModelId
-                                            )
-                                        },
-                                        shape = CircleShape,
-                                        label = { Text("ML Kit (офлайн RU↔EN)", fontFamily = VoxSansFamily) },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = VoxBlueGrayCard,
-                                            selectedLabelColor = VoxWhite
-                                        )
-                                    )
-                                }
-
-                                if (settings.translationBackendMode == TranslationBackendMode.AI_CORE) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text("Отдельная модель для перевода", color = VoxWhite, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = VoxSansFamily))
-                                            Text("Использовать отдельный провайдер/модель вместо Ассистента", color = VoxTextSecondary, style = MaterialTheme.typography.bodySmall.copy(fontFamily = VoxSansFamily))
-                                        }
-                                        Switch(
-                                            checked = settings.useSeparateTranslationProvider,
-                                            onCheckedChange = { checked ->
-                                                viewModel.updateTranslationSettings(
-                                                    settings.translationBackendMode,
-                                                    checked,
-                                                    settings.translationProviderId,
-                                                    settings.translationModelId
-                                                )
-                                            },
-                                            colors = SwitchDefaults.colors(checkedTrackColor = VoxBlueAccent)
-                                        )
-                                    }
-                                    if (settings.useSeparateTranslationProvider) {
-                                        var transModelInput by remember(settings.translationModelId) {
-                                            mutableStateOf(settings.translationModelId)
-                                        }
-                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            providers.forEach { p ->
-                                                FilterChip(
-                                                    selected = settings.translationProviderId == p.config.id,
-                                                    onClick = {
-                                                        viewModel.updateTranslationSettings(
-                                                            settings.translationBackendMode,
-                                                            true,
-                                                            p.config.id,
-                                                            transModelInput
-                                                        )
-                                                    },
-                                                    shape = CircleShape,
-                                                    label = { Text(p.config.displayName, fontSize = 11.sp, fontFamily = VoxSansFamily) }
-                                                )
-                                            }
-                                        }
-                                        OutlinedTextField(
-                                            value = transModelInput,
-                                            onValueChange = {
-                                                transModelInput = it
-                                                viewModel.updateTranslationSettings(
-                                                    settings.translationBackendMode,
-                                                    true,
-                                                    settings.translationProviderId,
-                                                    it
-                                                )
-                                            },
-                                            label = { Text("Translation Model ID", color = VoxTextSecondary, fontFamily = VoxSansFamily) },
-                                            singleLine = true,
-                                            shape = RoundedCornerShape(22.dp),
-                                            colors = OutlinedTextFieldDefaults.colors(
-                                                focusedBorderColor = VoxBlueAccent,
-                                                unfocusedBorderColor = VoxDivider,
-                                                focusedTextColor = VoxWhite,
-                                                unfocusedTextColor = VoxWhite
-                                            ),
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
-                                    }
-                                } else {
-                                    Text(
-                                        text = if (offlineTransStatus.isFullyReadyOffline) {
-                                            "Офлайн-пакеты RU ↔ EN загружены и готовы к работе без интернета."
-                                        } else {
-                                            "Офлайн-перевод недоступен до загрузки языковых пакетов RU и EN."
-                                        },
-                                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = VoxSansFamily),
-                                        color = if (offlineTransStatus.isFullyReadyOffline) VoxSuccess else VoxWarning
-                                    )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        LiquidGlassPillButton(
-                                            onClick = { viewModel.downloadOfflineTranslationPacks() },
-                                            enabled = !offlineTransStatus.isDownloading,
-                                            containerColor = VoxBlueAccent,
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            Text(
-                                                text = if (offlineTransStatus.isDownloading) "Загрузка…"
-                                                else if (offlineTransStatus.isFullyReadyOffline) "Обновить пакеты"
-                                                else "Скачать RU↔EN (~60 MB)",
-                                                fontFamily = VoxSansFamily
-                                            )
-                                        }
-                                        if (offlineTransStatus.isFullyReadyOffline) {
-                                            LiquidGlassPillButton(
-                                                onClick = { viewModel.deleteOfflineTranslationPacks() },
-                                                containerColor = VoxDarkGrayElevated
-                                            ) {
-                                                Text("Удалить", color = VoxError, fontFamily = VoxSansFamily)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // 5. VOICE MODELS (IN-APP HUGGING FACE DOWNLOADER + SHERPA-ONNX PIPER TTS)
-                    item {
-                        SectionTitle("VOICE MODELS (OFFLINE PIPER TTS)")
-                    }
-
-                    items(VoiceModelId.entries, key = { it.id }) { spec ->
-                        val vmState = voiceModels[spec] ?: VoiceModelState(spec = spec)
-                        VoiceModelCard(
-                            state = vmState,
-                            onDownload = { viewModel.downloadVoiceModel(spec) },
-                            onRedownload = { viewModel.redownloadVoiceModel(spec) },
-                            onCancel = { viewModel.cancelVoiceModelDownload(spec) },
-                            onDelete = { viewModel.deleteVoiceModel(spec) },
-                            onTest = { viewModel.testVoiceModel(spec) }
-                        )
-                    }
-
-                    // TTS Playback Preferences
-                    item {
-                        LiquidGlassCard(
-                            shape = RoundedCornerShape(30.dp),
-                            tint = VoxDarkGray,
-                            tintAlpha = 0.78f,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(18.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Text(
-                                    text = "Настройки локального синтеза речи (Sherpa-ONNX)",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontFamily = VoxSansFamily),
-                                    color = VoxWhite
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                LazyColumn(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight(),
+                                    contentPadding = PaddingValues(bottom = 24.dp),
+                                    verticalArrangement = Arrangement.spacedBy(14.dp)
                                 ) {
-                                    Text("Автоозвучивание ответов Ассистента", color = VoxWhite, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = VoxSansFamily))
-                                    Switch(
-                                        checked = settings.autoSpeakAssistant,
-                                        onCheckedChange = { viewModel.updateTtsSettings(autoSpeakAssistant = it) },
-                                        colors = SwitchDefaults.colors(checkedTrackColor = VoxBlueAccent)
-                                    )
+                                    addPrimarySettingsColumnItems()
                                 }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+
+                                LazyColumn(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight(),
+                                    contentPadding = PaddingValues(bottom = 24.dp),
+                                    verticalArrangement = Arrangement.spacedBy(14.dp)
                                 ) {
-                                    Text("Автоозвучивание Переводчика", color = VoxWhite, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = VoxSansFamily))
-                                    Switch(
-                                        checked = settings.autoSpeakTranslator,
-                                        onCheckedChange = { viewModel.updateTtsSettings(autoSpeakTranslator = it) },
-                                        colors = SwitchDefaults.colors(checkedTrackColor = VoxBlueAccent)
-                                    )
-                                }
-
-                                Text("Выбор голоса", color = VoxTextSecondary, style = MaterialTheme.typography.labelMedium.copy(fontFamily = VoxSansFamily))
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    VoiceSelectionMode.entries.forEach { mode ->
-                                        val label = when (mode) {
-                                            VoiceSelectionMode.AUTO -> "Авто (RU/EN)"
-                                            VoiceSelectionMode.RUSSIAN_IRINA -> "Irina (RU)"
-                                            VoiceSelectionMode.ENGLISH_LESSAC -> "Lessac (EN)"
-                                        }
-                                        FilterChip(
-                                            selected = settings.voiceSelectionMode == mode,
-                                            onClick = { viewModel.updateTtsSettings(voiceSelectionMode = mode) },
-                                            shape = CircleShape,
-                                            label = { Text(label, fontSize = 12.sp, fontFamily = VoxSansFamily) },
-                                            colors = FilterChipDefaults.filterChipColors(
-                                                selectedContainerColor = VoxBlueGrayCard,
-                                                selectedLabelColor = VoxWhite
-                                            )
-                                        )
-                                    }
-                                }
-
-                                Column {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text("Скорость речи", color = VoxWhite, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = VoxSansFamily))
-                                        Text(
-                                            text = String.format("%.2fx", settings.speechSpeed),
-                                            color = VoxBlueAccentBright,
-                                            fontFamily = VoxSansFamily,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    }
-                                    Slider(
-                                        value = settings.speechSpeed,
-                                        onValueChange = { viewModel.updateTtsSettings(speechSpeed = it) },
-                                        valueRange = 0.6f..1.6f,
-                                        colors = SliderDefaults.colors(thumbColor = VoxBlueAccentBright, activeTrackColor = VoxBlueAccent)
-                                    )
+                                    addSecondarySettingsColumnItems()
                                 }
                             }
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                                contentPadding = PaddingValues(bottom = 24.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                addPrimarySettingsColumnItems()
+                                addSecondarySettingsColumnItems()
+                            }
                         }
-                        Spacer(modifier = Modifier.height(24.dp))
                     }
                 }
             }
@@ -766,6 +892,7 @@ private fun ConnectionBadge(status: ProviderConnectionStatus) {
 @Composable
 private fun ProviderCredentialCard(
     provider: AIProvider,
+    strings: AppStrings,
     isActive: Boolean,
     activeModelId: String,
     maskedKey: String?,
@@ -775,7 +902,7 @@ private fun ProviderCredentialCard(
     onOpenModels: () -> Unit,
     onSaveKey: (String) -> Unit,
     onDeleteKey: () -> Unit,
-    onTestConnection: () -> Unit,
+    onTestConnection: (String?) -> Unit,
     onEditCustom: (() -> Unit)?,
     onDeleteCustom: (() -> Unit)?
 ) {
@@ -842,13 +969,13 @@ private fun ProviderCredentialCard(
                     containerColor = VoxDarkGrayElevated,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Сделать активным", color = VoxWhite, fontFamily = VoxSansFamily)
+                    Text(strings.makeActive, color = VoxWhite, fontFamily = VoxSansFamily)
                 }
             }
 
             if (activeModelId.isNotBlank()) {
                 Text(
-                    text = "Модель: $activeModelId",
+                    text = "${strings.modelPrefix} $activeModelId",
                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = VoxSansFamily),
                     color = VoxTextSecondary
                 )
@@ -858,7 +985,7 @@ private fun ProviderCredentialCard(
                 Icon(Icons.Outlined.Key, contentDescription = null, tint = VoxTextSecondary, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = if (maskedKey != null) "Ключ сохранён: $maskedKey" else "API ключ не задан",
+                    text = if (maskedKey != null) "${strings.keySavedPrefix} $maskedKey" else strings.keyNotSet,
                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = VoxSansFamily),
                     color = if (maskedKey != null) VoxSuccess else VoxTextMuted
                 )
@@ -869,7 +996,7 @@ private fun ProviderCredentialCard(
                 onValueChange = { apiKeyInput = it },
                 placeholder = {
                     Text(
-                        if (maskedKey != null) "Введите новый ключ для замены" else "Вставьте API ключ провайдера",
+                        if (maskedKey != null) strings.replaceKeyHint else strings.pasteKeyHint,
                         color = VoxTextMuted,
                         fontFamily = VoxSansFamily
                     )
@@ -879,7 +1006,7 @@ private fun ProviderCredentialCard(
                     IconButton(onClick = { showPassword = !showPassword }) {
                         Icon(
                             imageVector = if (showPassword) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                            contentDescription = "Показать/скрыть ключ",
+                            contentDescription = strings.showHideKey,
                             tint = VoxTextSecondary
                         )
                     }
@@ -915,27 +1042,31 @@ private fun ProviderCredentialCard(
                         .testTag("save_key_button_${provider.config.id}")
                 ) {
                     Text(
-                        text = if (maskedKey != null) "Replace" else "Save",
+                        text = if (maskedKey != null) strings.replaceBtn else strings.saveBtn,
                         fontSize = 13.sp,
                         fontFamily = VoxSansFamily
                     )
                 }
 
                 LiquidGlassPillButton(
-                    onClick = onTestConnection,
+                    onClick = {
+                        val pending = apiKeyInput.takeIf { it.isNotBlank() }
+                        if (pending != null) apiKeyInput = ""
+                        onTestConnection(pending)
+                    },
                     containerColor = VoxDarkGrayElevated,
                     shape = CircleShape,
                     modifier = Modifier
                         .weight(1f)
                         .testTag("test_connection_button_${provider.config.id}")
                 ) {
-                    Text("Test", color = VoxWhite, fontSize = 13.sp, fontFamily = VoxSansFamily)
+                    Text(strings.testBtn, color = VoxWhite, fontSize = 13.sp, fontFamily = VoxSansFamily)
                 }
 
                 if (maskedKey != null) {
                     LiquidGlassCircleButton(
                         onClick = onDeleteKey,
-                        contentDescription = "Удалить ключ",
+                        contentDescription = strings.deleteKey,
                         size = 46.dp,
                         glassColor = Color(0xFF281722),
                         modifier = Modifier.testTag("delete_key_button_${provider.config.id}")
@@ -961,23 +1092,29 @@ private fun ProviderCredentialCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TextButton(
-                    onClick = onOpenModels,
+                    onClick = {
+                        if (apiKeyInput.isNotBlank()) {
+                            onSaveKey(apiKeyInput)
+                            apiKeyInput = ""
+                        }
+                        onOpenModels()
+                    },
                     modifier = Modifier.testTag("models_btn_${provider.config.id}")
                 ) {
                     Icon(Icons.Rounded.Tune, contentDescription = null, tint = VoxBlueAccentBright, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Выбрать / Fetch Models", color = VoxBlueAccentBright, fontFamily = VoxSansFamily)
+                    Text(strings.selectFetchModels, color = VoxBlueAccentBright, fontFamily = VoxSansFamily)
                 }
 
                 Row {
                     onEditCustom?.let { edit ->
                         IconButton(onClick = edit) {
-                            Icon(Icons.Rounded.Edit, contentDescription = "Редактировать провайдер", tint = VoxTextSecondary)
+                            Icon(Icons.Rounded.Edit, contentDescription = strings.editAction, tint = VoxTextSecondary)
                         }
                     }
                     onDeleteCustom?.let { del ->
                         IconButton(onClick = del) {
-                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Удалить провайдер", tint = VoxError)
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = strings.deleteBtn, tint = VoxError)
                         }
                     }
                 }
@@ -989,6 +1126,7 @@ private fun ProviderCredentialCard(
 @Composable
 private fun VoiceModelCard(
     state: VoiceModelState,
+    strings: AppStrings,
     onDownload: () -> Unit,
     onRedownload: () -> Unit,
     onCancel: () -> Unit,
@@ -1088,7 +1226,7 @@ private fun VoiceModelCard(
                     Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = VoxSuccess, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "${state.statusDetail} · Офлайн Sherpa-ONNX готов",
+                        text = "${state.statusDetail} · ${strings.offlineSherpaReady}",
                         style = MaterialTheme.typography.bodySmall.copy(fontFamily = VoxSansFamily),
                         color = VoxSuccess
                     )
@@ -1125,7 +1263,7 @@ private fun VoiceModelCard(
                             Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Скачать модель (${spec.approxSizeLabel})",
+                                text = "${strings.downloadModelBtn} (${spec.approxSizeLabel})",
                                 fontFamily = VoxSansFamily
                             )
                         }
@@ -1143,7 +1281,7 @@ private fun VoiceModelCard(
                         ) {
                             Icon(Icons.Rounded.Cancel, contentDescription = null, tint = VoxError, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Отменить загрузку", color = VoxError, fontFamily = VoxSansFamily)
+                            Text(strings.cancelDownloadBtn, color = VoxError, fontFamily = VoxSansFamily)
                         }
                     }
 
@@ -1158,7 +1296,7 @@ private fun VoiceModelCard(
                         ) {
                             Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Повторить", fontFamily = VoxSansFamily)
+                            Text(strings.retryBtn, fontFamily = VoxSansFamily)
                         }
                     }
 
@@ -1173,11 +1311,11 @@ private fun VoiceModelCard(
                         ) {
                             Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Тест голоса", fontFamily = VoxSansFamily)
+                            Text(strings.testVoiceBtn, fontFamily = VoxSansFamily)
                         }
                         LiquidGlassCircleButton(
                             onClick = onRedownload,
-                            contentDescription = "Переустановить",
+                            contentDescription = strings.reinstallVoice,
                             size = 48.dp,
                             modifier = Modifier.testTag("redownload_voice_${spec.id}")
                         ) {
@@ -1185,7 +1323,7 @@ private fun VoiceModelCard(
                         }
                         LiquidGlassCircleButton(
                             onClick = onDelete,
-                            contentDescription = "Удалить модель",
+                            contentDescription = strings.deleteModel,
                             size = 48.dp,
                             glassColor = Color(0xFF281722),
                             modifier = Modifier.testTag("delete_voice_${spec.id}")

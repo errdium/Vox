@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">VOX</string>
+    <string name="app_name">Kara</string>
     <string name="instant_translation_title">Мгновенный перевод</string>
     <string name="mode_speak">Говорите</string>
     <string name="mode_conversation">Разговор</string>

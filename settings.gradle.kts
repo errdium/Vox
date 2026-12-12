@@ -23,6 +23,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "VOX"
+rootProject.name = "Kara"
 
 include(":app")

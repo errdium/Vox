@@ -18,7 +18,9 @@ import com.example.domain.ai.ProviderConfig
 import com.example.domain.ai.ProviderParameterCapabilities
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.withContext
+import java.net.URI
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
@@ -158,7 +160,39 @@ class CustomProvider(
             }
         }
 
+    private fun hasAuthCredentials(apiKey: String?): Boolean {
+        if (OpenAiProtocolHelpers.normalizeApiKey(apiKey) != null) return true
+        return config.customHeaders.any { (k, v) ->
+            v.isNotBlank() && (
+                k.equals("Authorization", ignoreCase = true) ||
+                    k.equals("x-api-key", ignoreCase = true) ||
+                    k.equals("api-key", ignoreCase = true)
+                )
+        }
+    }
+
+    private fun isLocalEndpoint(url: String): Boolean {
+        val host = runCatching { URI.create(url.trim()).host.orEmpty().lowercase() }.getOrDefault("")
+        if (host.isBlank()) return false
+        return host == "localhost" ||
+            host == "127.0.0.1" ||
+            host == "10.0.2.2" ||
+            host == "::1" ||
+            host.endsWith(".local") ||
+            host.startsWith("192.168.") ||
+            host.startsWith("10.")
+    }
+
     override suspend fun complete(request: AIRequest, apiKey: String?): Result<AIResponse> {
+        if (!hasAuthCredentials(apiKey) && !isLocalEndpoint(config.baseUrl)) {
+            return Result.failure(
+                AIException(
+                    AIError.InvalidApiKey(
+                        "API-ключ не задан для ${config.displayName}. Откройте Настройки и сохраните ключ или заголовок Authorization."
+                    )
+                )
+            )
+        }
         return when (config.protocol) {
             ApiProtocol.OPENAI_CHAT_COMPLETIONS -> OpenAiProtocolHelpers.executeChatCompletion(
                 baseClient = okHttpClient,
@@ -180,6 +214,15 @@ class CustomProvider(
     }
 
     override fun streamComplete(request: AIRequest, apiKey: String?): Flow<AIStreamEvent> {
+        if (!hasAuthCredentials(apiKey) && !isLocalEndpoint(config.baseUrl)) {
+            return flowOf(
+                AIStreamEvent.Failed(
+                    AIError.InvalidApiKey(
+                        "API-ключ не задан для ${config.displayName}. Откройте Настройки и сохраните ключ или заголовок Authorization."
+                    )
+                )
+            )
+        }
         return when (config.protocol) {
             ApiProtocol.OPENAI_CHAT_COMPLETIONS -> OpenAiProtocolHelpers.streamChatCompletion(
                 baseClient = okHttpClient,

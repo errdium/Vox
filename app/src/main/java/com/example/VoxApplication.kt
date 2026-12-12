@@ -24,10 +24,48 @@ class AppContainer(application: Application) {
 
     val okHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .addInterceptor { chain ->
+                var request = chain.request()
+                var response = chain.proceed(request)
+                var redirectCount = 0
+                while (response.isRedirect && redirectCount < 5) {
+                    val location = response.header("Location") ?: break
+                    val nextUrl = request.url.resolve(location) ?: break
+                    val sameOriginOrSubdomain = isSameBaseDomain(request.url.host, nextUrl.host) &&
+                        (nextUrl.isHttps || !request.url.isHttps)
+                    val nextMethod = when (response.code) {
+                        307, 308 -> request.method
+                        else -> if (request.method == "HEAD") "HEAD" else "GET"
+                    }
+                    val nextBody = if (nextMethod == request.method) request.body else null
+                    val nextBuilder = request.newBuilder()
+                        .url(nextUrl)
+                        .method(nextMethod, nextBody)
+                    if (!sameOriginOrSubdomain) {
+                        nextBuilder.removeHeader("Authorization")
+                        nextBuilder.removeHeader("x-api-key")
+                        nextBuilder.removeHeader("api-key")
+                    }
+                    response.close()
+                    request = nextBuilder.build()
+                    response = chain.proceed(request)
+                    redirectCount++
+                }
+                response
+            }
             .connectTimeout(25, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
             .build()
+    }
+
+    private fun isSameBaseDomain(hostA: String, hostB: String): Boolean {
+        val a = hostA.lowercase().trimEnd('.')
+        val b = hostB.lowercase().trimEnd('.')
+        if (a == b) return true
+        return b.endsWith(".$a") || a.endsWith(".$b")
     }
 
     val database: VoxDatabase by lazy { VoxDatabase.getInstance(application) }

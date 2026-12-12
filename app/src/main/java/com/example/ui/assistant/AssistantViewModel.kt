@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.audio.AudioPlaybackState
 import com.example.data.audio.SpeechRecognizerHelper
+import com.example.data.local.AppLanguage
 import com.example.data.local.AppSettingsStore
 import com.example.data.local.ChatMessageEntity
 import com.example.data.local.ConversationDao
@@ -17,6 +18,8 @@ import com.example.domain.ai.AIProviderManager
 import com.example.domain.ai.AIRequest
 import com.example.domain.ai.AIRole
 import com.example.domain.ai.AIStreamEvent
+import com.example.ui.theme.EnAppStrings
+import com.example.ui.theme.RuAppStrings
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -28,21 +31,18 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.UUID
 
-val assistantGreetings = listOf(
-    "На чём сфокусируемся?",
-    "Чем могу помочь сегодня?",
-    "О чём поговорим?",
-    "Какую идею разберём?",
-    "Готов к новым задачам",
-    "Задайте любой вопрос",
-    "Что переведём или изучим?"
-)
+val assistantGreetings = RuAppStrings.assistantGreetings
+
+private fun greetingsFor(language: AppLanguage): List<String> = when (language) {
+    AppLanguage.RUSSIAN -> RuAppStrings.assistantGreetings
+    AppLanguage.ENGLISH -> EnAppStrings.assistantGreetings
+}
 
 data class AssistantUiState(
     val activeConversationId: String = UUID.randomUUID().toString(),
     val inputText: String = "",
     val editingMessageId: String? = null,
-    val greetingText: String = assistantGreetings.first(),
+    val greetingText: String = RuAppStrings.assistantGreetings.first(),
     val isGenerating: Boolean = false,
     val streamingDraft: String = "",
     val isListeningVoiceInput: Boolean = false,
@@ -83,6 +83,12 @@ class AssistantViewModel(
                 _uiState.update { it.copy(activeConversationId = existing.first().id) }
             }
         }
+        viewModelScope.launch {
+            settings.collect { snap ->
+                val list = greetingsFor(snap.appLanguage)
+                _uiState.update { it.copy(greetingText = list[greetingIndex % list.size]) }
+            }
+        }
     }
 
     fun onScreenEntered() {
@@ -94,8 +100,9 @@ class AssistantViewModel(
     }
 
     fun rotateGreeting() {
-        greetingIndex = (greetingIndex + 1) % assistantGreetings.size
-        _uiState.update { it.copy(greetingText = assistantGreetings[greetingIndex]) }
+        val list = greetingsFor(settings.value.appLanguage)
+        greetingIndex = (greetingIndex + 1) % list.size
+        _uiState.update { it.copy(greetingText = list[greetingIndex]) }
     }
 
     fun onInputChanged(text: String) {
@@ -131,13 +138,14 @@ class AssistantViewModel(
     fun newConversation() {
         stopGeneration()
         ttsManager.stop()
-        greetingIndex = (greetingIndex + 1) % assistantGreetings.size
+        val list = greetingsFor(settings.value.appLanguage)
+        greetingIndex = (greetingIndex + 1) % list.size
         _uiState.update {
             it.copy(
                 activeConversationId = UUID.randomUUID().toString(),
                 inputText = "",
                 editingMessageId = null,
-                greetingText = assistantGreetings[greetingIndex],
+                greetingText = list[greetingIndex],
                 streamingDraft = "",
                 errorMessage = null
             )
@@ -258,7 +266,7 @@ class AssistantViewModel(
             val request = AIRequest(
                 modelId = modelId,
                 messages = history,
-                systemPrompt = "You are VOX, an intelligent bilingual (Russian/English) language, translation, and general knowledge assistant. Respond clearly and helpfully in Markdown.",
+                systemPrompt = "You are Kara, an intelligent bilingual (Russian/English) language, translation, and general knowledge assistant. Respond clearly and helpfully in Markdown.",
                 parameters = snap.toAIParameters()
             )
 

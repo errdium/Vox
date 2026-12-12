@@ -1,6 +1,6 @@
 {
-  "name": "VOX",
-  "description": "AI Translator and Intelligent Assistant with real-time voice translation, two-person conversation mode, offline Piper neural TTS, and a configurable multi-provider AI Core.",
+  "name": "Kara",
+  "description": "Kara — AI Translator and Intelligent Assistant with real-time voice translation, two-person conversation mode, offline Piper neural TTS, and a configurable multi-provider AI Core.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

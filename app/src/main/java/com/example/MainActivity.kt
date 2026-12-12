@@ -14,6 +14,9 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -28,7 +31,9 @@ import com.example.ui.navigation.VoxRoute
 import com.example.ui.settings.ModelManagerScreen
 import com.example.ui.settings.SettingsScreen
 import com.example.ui.settings.SettingsViewModel
+import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.VoxTheme
+import com.example.ui.theme.stringsFor
 import com.example.ui.translator.ModeSelectionScreen
 import com.example.ui.translator.RealtimeTranslationScreen
 import com.example.ui.translator.TranslationResultsScreen
@@ -44,8 +49,11 @@ class MainActivity : ComponentActivity() {
         )
         val container = (application as VoxApplication).container
         setContent {
-            VoxTheme {
-                VoxAppNavHost(container)
+            val settings by container.aiProviderManager.settingsFlow.collectAsStateWithLifecycle()
+            CompositionLocalProvider(LocalAppStrings provides stringsFor(settings.appLanguage)) {
+                VoxTheme {
+                    VoxAppNavHost(container)
+                }
             }
         }
     }

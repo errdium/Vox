@@ -172,29 +172,37 @@ class OpenCodeZenProvider(
             }
         }
 
+    private fun effectiveHeaders(apiKey: String?): Map<String, String> {
+        val clean = OpenAiProtocolHelpers.normalizeApiKey(apiKey)
+        if (clean == null || config.customHeaders.keys.any { it.equals("x-api-key", ignoreCase = true) }) {
+            return config.customHeaders
+        }
+        return config.customHeaders + ("x-api-key" to clean)
+    }
+
     override suspend fun complete(request: AIRequest, apiKey: String?): Result<AIResponse> {
-        if (apiKey.isNullOrBlank()) {
+        if (OpenAiProtocolHelpers.normalizeApiKey(apiKey) == null) {
             return Result.failure(AIException(AIError.InvalidApiKey("OpenCode Zen API key is required.")))
         }
         return OpenAiProtocolHelpers.executeResponsesApi(
             baseClient = okHttpClient,
             endpointUrl = responsesEndpoint(),
             apiKey = apiKey,
-            extraHeaders = config.customHeaders,
+            extraHeaders = effectiveHeaders(apiKey),
             request = request,
             providerId = config.id
         )
     }
 
     override fun streamComplete(request: AIRequest, apiKey: String?): Flow<AIStreamEvent> {
-        if (apiKey.isNullOrBlank()) {
+        if (OpenAiProtocolHelpers.normalizeApiKey(apiKey) == null) {
             return flowOf(AIStreamEvent.Failed(AIError.InvalidApiKey("OpenCode Zen API key is required.")))
         }
         return OpenAiProtocolHelpers.streamResponsesApi(
             baseClient = okHttpClient,
             endpointUrl = responsesEndpoint(),
             apiKey = apiKey,
-            extraHeaders = config.customHeaders,
+            extraHeaders = effectiveHeaders(apiKey),
             request = request,
             providerId = config.id
         )

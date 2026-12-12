@@ -28,6 +28,11 @@ enum class TranslationBackendMode {
     MLKIT_OFFLINE
 }
 
+enum class AppLanguage(val code: String, val nativeLabel: String) {
+    RUSSIAN("ru", "Русский"),
+    ENGLISH("en", "English")
+}
+
 data class VoxSettingsSnapshot(
     val activeProviderId: String = OpenRouterProvider.PROVIDER_ID,
     val activeModelsByProvider: Map<String, String> = emptyMap(),
@@ -42,7 +47,8 @@ data class VoxSettingsSnapshot(
     val autoSpeakAssistant: Boolean = false,
     val autoSpeakTranslator: Boolean = true,
     val voiceSelectionMode: VoiceSelectionMode = VoiceSelectionMode.AUTO,
-    val speechSpeed: Float = 1.0f
+    val speechSpeed: Float = 1.0f,
+    val appLanguage: AppLanguage = AppLanguage.RUSSIAN
 ) {
     fun activeModelFor(providerId: String): String = activeModelsByProvider[providerId].orEmpty()
 
@@ -74,6 +80,10 @@ class AppSettingsStore(private val context: Context) {
         val transMode = runCatching { TranslationBackendMode.valueOf(transModeStr) }
             .getOrDefault(TranslationBackendMode.AI_CORE)
 
+        val appLangStr = prefs[KEY_APP_LANGUAGE] ?: AppLanguage.RUSSIAN.name
+        val appLang = runCatching { AppLanguage.valueOf(appLangStr) }
+            .getOrDefault(AppLanguage.RUSSIAN)
+
         VoxSettingsSnapshot(
             activeProviderId = prefs[KEY_ACTIVE_PROVIDER] ?: OpenRouterProvider.PROVIDER_ID,
             activeModelsByProvider = activeModels,
@@ -88,8 +98,13 @@ class AppSettingsStore(private val context: Context) {
             autoSpeakAssistant = prefs[KEY_AUTO_SPEAK_ASSISTANT] ?: false,
             autoSpeakTranslator = prefs[KEY_AUTO_SPEAK_TRANSLATOR] ?: true,
             voiceSelectionMode = voiceMode,
-            speechSpeed = prefs[KEY_SPEECH_SPEED] ?: 1.0f
+            speechSpeed = prefs[KEY_SPEECH_SPEED] ?: 1.0f,
+            appLanguage = appLang
         )
+    }
+
+    suspend fun setAppLanguage(language: AppLanguage) {
+        dataStore.edit { it[KEY_APP_LANGUAGE] = language.name }
     }
 
     suspend fun setActiveProvider(providerId: String) {
@@ -173,5 +188,6 @@ class AppSettingsStore(private val context: Context) {
         private val KEY_AUTO_SPEAK_TRANSLATOR = booleanPreferencesKey("tts_auto_speak_translator")
         private val KEY_VOICE_SELECTION_MODE = stringPreferencesKey("tts_voice_selection_mode")
         private val KEY_SPEECH_SPEED = floatPreferencesKey("tts_speech_speed")
+        private val KEY_APP_LANGUAGE = stringPreferencesKey("app_language")
     }
 }

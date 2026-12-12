@@ -130,6 +130,12 @@ class SettingsViewModel(
         }
     }
 
+    fun setAppLanguage(language: com.example.data.local.AppLanguage) {
+        viewModelScope.launch {
+            settingsStore.setAppLanguage(language)
+        }
+    }
+
     fun saveApiKey(providerId: String, rawKey: String) {
         if (rawKey.isBlank()) {
             _feedbackMessage.value = "API key cannot be empty."
@@ -150,8 +156,12 @@ class SettingsViewModel(
         }
     }
 
-    fun testConnection(providerId: String) {
+    fun testConnection(providerId: String, pendingRawKey: String? = null) {
         viewModelScope.launch {
+            if (!pendingRawKey.isNullOrBlank()) {
+                aiProviderManager.saveApiKey(providerId, pendingRawKey)
+                refreshMaskedKeys()
+            }
             val res = aiProviderManager.testConnection(providerId)
             res.fold(
                 onSuccess = { _feedbackMessage.value = it },

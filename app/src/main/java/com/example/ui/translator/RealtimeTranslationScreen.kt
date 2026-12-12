@@ -34,22 +34,25 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
@@ -97,10 +100,14 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.audio.AudioPlaybackState
+import com.example.data.tts.TtsUiState
+import com.example.ui.theme.AdaptiveContainer
+import com.example.ui.theme.AppStrings
 import com.example.ui.theme.LiquidGlassCard
 import com.example.ui.theme.LiquidGlassCircleButton
 import com.example.ui.theme.LiquidGlassPillButton
 import com.example.ui.theme.LiquidGlassScreenBackdrop
+import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.VoxBlueAccent
 import com.example.ui.theme.VoxDarkGray
 import com.example.ui.theme.VoxDarkGrayElevated
@@ -115,7 +122,8 @@ import com.example.ui.theme.VoxTextSecondary
 import com.example.ui.theme.VoxWhite
 
 /**
- * Screen B & Live Results: Real-Time Translation replicating Screenshots 1, 3, and 4.
+ * Screen B & Live Results: Real-Time Translation.
+ * Adaptive: single-column portrait dock on phones; supporting-pane split console on tablets & landscape.
  */
 @Composable
 fun RealtimeTranslationScreen(
@@ -126,6 +134,7 @@ fun RealtimeTranslationScreen(
     onOpenSettings: () -> Unit
 ) {
     val context = LocalContext.current
+    val strings = LocalAppStrings.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val ttsState by viewModel.ttsState.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
@@ -162,6 +171,33 @@ fun RealtimeTranslationScreen(
         }
     }
 
+    val isMicOff = state.isPaused || ttsState.playbackState == AudioPlaybackState.PAUSED
+    val isAudioActive = state.isListening ||
+        ttsState.playbackState == AudioPlaybackState.PLAYING ||
+        ttsState.isSynthesizing
+
+    val statusLine = when {
+        state.isListening -> strings.listening
+        state.isTranslating -> strings.translating
+        ttsState.isSynthesizing -> strings.synthesizingPiper
+        ttsState.playbackState == AudioPlaybackState.PLAYING -> strings.playingOnThisDevice
+        isMicOff -> strings.micOff
+        state.segments.isNotEmpty() -> strings.playingOnThisDevice
+        else -> strings.readyToTranslate
+    }
+
+    val onPauseResumeClick: () -> Unit = {
+        if (isMicOff) {
+            if (ttsState.playbackState == AudioPlaybackState.PAUSED) {
+                viewModel.togglePauseOrResume()
+            } else {
+                triggerMicListening()
+            }
+        } else {
+            viewModel.pauseOrMuteMic()
+        }
+    }
+
     Scaffold(
         containerColor = VoxDeepBlack,
         contentWindowInsets = WindowInsets(0, 0, 0, 0)
@@ -173,403 +209,473 @@ fun RealtimeTranslationScreen(
         ) {
             LiquidGlassScreenBackdrop()
 
-            Box(
+            AdaptiveContainer(
                 modifier = Modifier
                     .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding(),
-                contentAlignment = Alignment.TopCenter
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .widthIn(max = 600.dp)
-                ) {
-                    // Top Bar: Back arrow | Language Pill | Tune Settings
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        LiquidGlassCircleButton(
-                            onClick = {
-                                viewModel.stopAll()
-                                onBack()
-                            },
-                            contentDescription = "Назад",
-                            size = 46.dp,
-                            modifier = Modifier.testTag("realtime_back_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = null,
-                                tint = VoxWhite
-                            )
-                        }
-
-                        // Compact Liquid Glass Language Selector Pill
-                        LiquidGlassCard(
-                            onClick = { viewModel.swapLanguages() },
-                            shape = CircleShape,
-                            tint = Color(0xFF151C2E),
-                            tintAlpha = 0.80f,
-                            modifier = Modifier
-                                .height(44.dp)
-                                .widthIn(min = 210.dp, max = 270.dp)
-                                .testTag("realtime_language_pill")
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Text(
-                                    text = state.sourceLanguage.nativeLabel.lowercase(),
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontWeight = FontWeight.Medium,
-                                        fontFamily = VoxSansFamily
-                                    ),
-                                    color = VoxWhite,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Icon(
-                                    imageVector = Icons.Rounded.SwapHoriz,
-                                    contentDescription = "Поменять языки",
-                                    tint = VoxWhite,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(
-                                    text = state.targetLanguage.nativeLabel.lowercase(),
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontWeight = FontWeight.Medium,
-                                        fontFamily = VoxSansFamily
-                                    ),
-                                    color = VoxWhite,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-
-                        LiquidGlassCircleButton(
-                            onClick = onOpenSettings,
-                            contentDescription = "Настройки AI и голосов",
-                            size = 46.dp,
-                            modifier = Modifier.testTag("realtime_settings_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Tune,
-                                contentDescription = null,
-                                tint = VoxWhite
-                            )
-                        }
-                    }
-
-                // Main Transcript & Results Area
+                    .safeDrawingPadding()
+            ) { metrics ->
                 Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp)
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.TopCenter
                 ) {
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        // Sub-header row shown when results exist (matching Screenshots 1 & 4)
-                        if (state.segments.isNotEmpty()) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 6.dp, bottom = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = state.sourceLanguage.nativeLabel.lowercase(),
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                    color = VoxWhite
-                                )
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                    contentDescription = null,
-                                    tint = VoxWhite,
-                                    modifier = Modifier
-                                        .padding(horizontal = 6.dp)
-                                        .size(14.dp)
-                                )
-                                Text(
-                                    text = state.targetLanguage.nativeLabel.lowercase(),
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                    color = VoxWhite,
-                                    modifier = Modifier.weight(1f)
-                                )
-
-                                // Stop Icon Button
-                                LiquidGlassCircleButton(
-                                    onClick = { viewModel.stopAll() },
-                                    contentDescription = "Стоп",
-                                    size = 38.dp,
-                                    modifier = Modifier.testTag("results_stop_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Stop,
-                                        contentDescription = null,
-                                        tint = VoxWhite,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.width(10.dp))
-
-                                // Expand / Full Results Chevron Button
-                                LiquidGlassCircleButton(
-                                    onClick = onOpenResultsExpanded,
-                                    contentDescription = "Развернуть результаты",
-                                    size = 38.dp,
-                                    modifier = Modifier.testTag("results_expand_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                                        contentDescription = null,
-                                        tint = VoxWhite,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        // Transcripts List
-                        LazyColumn(
-                            state = listState,
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .widthIn(max = if (metrics.useTwoPane) 1100.dp else 600.dp)
+                    ) {
+                        // Top Bar: Back arrow | Language Pill | Tune Settings
+                        Row(
                             modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(20.dp)
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = if (metrics.isCompactHeight) 4.dp else 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            items(state.segments, key = { it.id }) { segment ->
-                                Column(modifier = Modifier.fillMaxWidth()) {
-                                    Text(
-                                        text = segment.originalText,
-                                        style = MaterialTheme.typography.headlineMedium.copy(
-                                            fontSize = 25.sp,
-                                            lineHeight = 31.sp,
-                                            fontWeight = FontWeight.SemiBold
-                                        ),
-                                        color = VoxWhite
-                                    )
-                                    Spacer(modifier = Modifier.height(12.dp))
-                                    HorizontalDivider(thickness = 1.dp, color = VoxDivider)
-                                    Spacer(modifier = Modifier.height(12.dp))
-                                    Text(
-                                        text = segment.translatedText,
-                                        style = MaterialTheme.typography.displaySmall.copy(
-                                            fontSize = 31.sp,
-                                            lineHeight = 38.sp,
-                                            fontWeight = FontWeight.SemiBold
-                                        ),
-                                        color = VoxWhite,
-                                        modifier = Modifier.clickable {
-                                            viewModel.speakSegment(segment)
-                                        }
-                                    )
-                                    if (state.selectedMode != TranslatorMode.TEXT_ONLY) {
-                                        Row(
-                                            modifier = Modifier.padding(top = 6.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            TextButton(
-                                                onClick = { viewModel.speakSegment(segment) },
-                                                modifier = Modifier.testTag("segment_play_${segment.id}")
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
-                                                    contentDescription = "Озвучить локально",
-                                                    tint = VoxBlueAccent,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Text(
-                                                    text = if (ttsState.activeItemId == segment.id &&
-                                                        ttsState.playbackState == AudioPlaybackState.PLAYING
-                                                    ) "Озвучивается…" else "Озвучить (Piper)",
-                                                    color = VoxBlueAccent,
-                                                    fontSize = 13.sp
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
+                            LiquidGlassCircleButton(
+                                onClick = {
+                                    viewModel.stopAll()
+                                    onBack()
+                                },
+                                contentDescription = strings.back,
+                                size = 46.dp,
+                                modifier = Modifier.testTag("realtime_back_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = null,
+                                    tint = VoxWhite
+                                )
                             }
 
-                            if (state.partialTranscript.isNotBlank()) {
-                                item(key = "live_partial") {
-                                    Text(
-                                        text = state.partialTranscript,
-                                        style = MaterialTheme.typography.headlineMedium.copy(
-                                            fontSize = 25.sp,
-                                            lineHeight = 31.sp
-                                        ),
-                                        color = VoxTextSecondary
-                                    )
-                                }
-                            }
-
-                            if (state.isTranslating) {
-                                item(key = "translating_indicator") {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(18.dp),
-                                            color = VoxBlueAccent,
-                                            strokeWidth = 2.dp
-                                        )
-                                        Spacer(modifier = Modifier.width(10.dp))
-                                        Text(
-                                            text = "Перевод…",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = VoxTextSecondary
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        // Error banner if AI provider/model or TTS model is missing
-                        val activeError = state.errorMessage ?: ttsState.lastError
-                        if (!activeError.isNullOrBlank()) {
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = VoxError.copy(alpha = 0.16f),
+                            LiquidGlassCard(
+                                onClick = { viewModel.swapLanguages() },
+                                shape = CircleShape,
+                                tint = Color(0xFF151C2E),
+                                tintAlpha = 0.80f,
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 6.dp)
+                                    .height(44.dp)
+                                    .widthIn(min = 210.dp, max = 300.dp)
+                                    .testTag("realtime_language_pill")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
                                 ) {
                                     Text(
-                                        text = activeError,
-                                        style = MaterialTheme.typography.bodySmall,
+                                        text = state.sourceLanguage.nativeLabel.lowercase(),
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontWeight = FontWeight.Medium,
+                                            fontFamily = VoxSansFamily
+                                        ),
                                         color = VoxWhite,
-                                        modifier = Modifier.weight(1f)
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
-                                    TextButton(onClick = onOpenSettings) {
-                                        Text("Настройки", color = VoxBlueAccent)
-                                    }
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Icon(
+                                        imageVector = Icons.Rounded.SwapHoriz,
+                                        contentDescription = strings.swapLanguages,
+                                        tint = VoxWhite,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(
+                                        text = state.targetLanguage.nativeLabel.lowercase(),
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontWeight = FontWeight.Medium,
+                                            fontFamily = VoxSansFamily
+                                        ),
+                                        color = VoxWhite,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
+                            }
+
+                            LiquidGlassCircleButton(
+                                onClick = onOpenSettings,
+                                contentDescription = strings.settingsLabel,
+                                size = 46.dp,
+                                modifier = Modifier.testTag("realtime_settings_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Tune,
+                                    contentDescription = null,
+                                    tint = VoxWhite
+                                )
                             }
                         }
 
-                        // Text input bar when in TEXT_ONLY mode or toggled via keyboard icon
-                        AnimatedVisibility(visible = state.showTextInputBar) {
+                        if (metrics.useTwoPane) {
+                            // Tablet & Landscape Supporting-Pane Layout
                             Row(
                                 modifier = Modifier
+                                    .weight(1f)
                                     .fillMaxWidth()
-                                    .padding(vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                    .padding(horizontal = 20.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(20.dp)
                             ) {
-                                OutlinedTextField(
-                                    value = state.textInput,
-                                    onValueChange = { viewModel.onTextInputChanged(it) },
-                                    placeholder = {
-                                        Text(
-                                            "Введите текст (${state.sourceLanguage.nativeLabel.lowercase()})…",
-                                            color = VoxTextSecondary
-                                        )
-                                    },
-                                    singleLine = false,
-                                    maxLines = 3,
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                                    keyboardActions = KeyboardActions(onSend = {
-                                        viewModel.submitTextTranslation()
-                                    }),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = VoxBlueAccent,
-                                        unfocusedBorderColor = VoxDivider,
-                                        focusedContainerColor = VoxDarkGray,
-                                        unfocusedContainerColor = VoxDarkGray,
-                                        focusedTextColor = VoxWhite,
-                                        unfocusedTextColor = VoxWhite
-                                    ),
-                                    shape = RoundedCornerShape(28.dp),
+                                // Main Pane: Transcripts & Text Input
+                                TranscriptMainPane(
+                                    state = state,
+                                    ttsState = ttsState,
+                                    strings = strings,
+                                    listState = listState,
+                                    compactTypography = metrics.isCompactHeight,
+                                    onStopAll = { viewModel.stopAll() },
+                                    onExpand = onOpenResultsExpanded,
+                                    onSpeakSegment = { viewModel.speakSegment(it) },
+                                    onOpenSettings = onOpenSettings,
+                                    onTextInputChanged = { viewModel.onTextInputChanged(it) },
+                                    onSubmitText = { viewModel.submitTextTranslation() },
+                                    modifier = Modifier
+                                        .weight(1.38f)
+                                        .fillMaxHeight()
+                                )
+
+                                // Right Supporting Control Pane: Proximity Card + Floating Living Aurora Dock
+                                Column(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .testTag("realtime_text_input")
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                LiquidGlassCircleButton(
-                                    onClick = { viewModel.submitTextTranslation() },
-                                    contentDescription = "Перевести",
-                                    size = 50.dp,
-                                    glassColor = VoxBlueAccent,
-                                    glassAlpha = 0.90f,
-                                    modifier = Modifier.testTag("realtime_send_text_button")
+                                        .widthIn(min = 270.dp, max = 380.dp)
+                                        .fillMaxHeight()
+                                        .verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.Send,
-                                        contentDescription = null,
-                                        tint = VoxWhite
+                                    AnimatedVisibility(
+                                        visible = state.showProximityCard && state.selectedMode != TranslatorMode.TEXT_ONLY,
+                                        enter = fadeIn(),
+                                        exit = fadeOut()
+                                    ) {
+                                        ProximityInstructionCard(
+                                            onSkip = { viewModel.dismissProximityCard() },
+                                            compact = metrics.isCompactHeight
+                                        )
+                                    }
+
+                                    TranslatorBottomDock(
+                                        statusText = statusLine,
+                                        isListening = state.isListening,
+                                        isAudioActive = isAudioActive,
+                                        rmsLevel = state.rmsLevel,
+                                        isPaused = isMicOff,
+                                        textOnlyMode = state.selectedMode == TranslatorMode.TEXT_ONLY,
+                                        standaloneCard = true,
+                                        onSpeakClick = { triggerMicListening() },
+                                        onToggleKeyboard = { viewModel.toggleTextInputBar() },
+                                        onPauseResumeClick = onPauseResumeClick
                                     )
                                 }
                             }
-                        }
+                        } else {
+                            // Portrait Phone Single-Column Layout
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp)
+                            ) {
+                                TranscriptMainPane(
+                                    state = state,
+                                    ttsState = ttsState,
+                                    strings = strings,
+                                    listState = listState,
+                                    compactTypography = false,
+                                    onStopAll = { viewModel.stopAll() },
+                                    onExpand = onOpenResultsExpanded,
+                                    onSpeakSegment = { viewModel.speakSegment(it) },
+                                    onOpenSettings = onOpenSettings,
+                                    onTextInputChanged = { viewModel.onTextInputChanged(it) },
+                                    onSubmitText = { viewModel.submitTextTranslation() },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth()
+                                )
 
-                        // Proximity Instruction Card ("Поднесите телефон к уху." + "Пропустить")
-                        AnimatedVisibility(
-                            visible = state.showProximityCard && state.selectedMode != TranslatorMode.TEXT_ONLY,
-                            enter = fadeIn(),
-                            exit = fadeOut()
-                        ) {
-                            ProximityInstructionCard(
-                                onSkip = { viewModel.dismissProximityCard() },
-                                modifier = Modifier.padding(bottom = 14.dp, top = 8.dp)
+                                AnimatedVisibility(
+                                    visible = state.showProximityCard && state.selectedMode != TranslatorMode.TEXT_ONLY,
+                                    enter = fadeIn(),
+                                    exit = fadeOut()
+                                ) {
+                                    ProximityInstructionCard(
+                                        onSkip = { viewModel.dismissProximityCard() },
+                                        modifier = Modifier.padding(bottom = 14.dp, top = 8.dp)
+                                    )
+                                }
+                            }
+
+                            TranslatorBottomDock(
+                                statusText = statusLine,
+                                isListening = state.isListening,
+                                isAudioActive = isAudioActive,
+                                rmsLevel = state.rmsLevel,
+                                isPaused = isMicOff,
+                                textOnlyMode = state.selectedMode == TranslatorMode.TEXT_ONLY,
+                                standaloneCard = false,
+                                onSpeakClick = { triggerMicListening() },
+                                onToggleKeyboard = { viewModel.toggleTextInputBar() },
+                                onPauseResumeClick = onPauseResumeClick
                             )
                         }
                     }
                 }
+            }
+        }
+    }
+}
 
-                // Bottom Glowing Aurora Dock matching Screenshots 1, 3, and 4
-                val isMicOff = state.isPaused || ttsState.playbackState == AudioPlaybackState.PAUSED
-                val isAudioActive = state.isListening ||
-                    ttsState.playbackState == AudioPlaybackState.PLAYING ||
-                    ttsState.isSynthesizing
+@Composable
+private fun TranscriptMainPane(
+    state: TranslatorUiState,
+    ttsState: TtsUiState,
+    strings: AppStrings,
+    listState: LazyListState,
+    compactTypography: Boolean,
+    onStopAll: () -> Unit,
+    onExpand: () -> Unit,
+    onSpeakSegment: (TranslationSegment) -> Unit,
+    onOpenSettings: () -> Unit,
+    onTextInputChanged: (String) -> Unit,
+    onSubmitText: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier) {
+        if (state.segments.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = state.sourceLanguage.nativeLabel.lowercase(),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium, fontFamily = VoxSansFamily),
+                    color = VoxWhite
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                    contentDescription = null,
+                    tint = VoxWhite,
+                    modifier = Modifier
+                        .padding(horizontal = 6.dp)
+                        .size(14.dp)
+                )
+                Text(
+                    text = state.targetLanguage.nativeLabel.lowercase(),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium, fontFamily = VoxSansFamily),
+                    color = VoxWhite,
+                    modifier = Modifier.weight(1f)
+                )
 
-                val statusLine = when {
-                    state.isListening -> "Слушаю…"
-                    state.isTranslating -> "Перевод…"
-                    ttsState.isSynthesizing -> "Синтез речи (Piper)…"
-                    ttsState.playbackState == AudioPlaybackState.PLAYING -> "Воспроизведение на устройстве: Это устройство"
-                    isMicOff -> "Микрофон выключен"
-                    state.segments.isNotEmpty() -> "Воспроизведение на устройстве: Это устройство"
-                    else -> "Могу переводить"
+                LiquidGlassCircleButton(
+                    onClick = onStopAll,
+                    contentDescription = strings.stop,
+                    size = 38.dp,
+                    modifier = Modifier.testTag("results_stop_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Stop,
+                        contentDescription = null,
+                        tint = VoxWhite,
+                        modifier = Modifier.size(16.dp)
+                    )
                 }
 
-                TranslatorBottomDock(
-                    statusText = statusLine,
-                    isListening = state.isListening,
-                    isAudioActive = isAudioActive,
-                    rmsLevel = state.rmsLevel,
-                    isPaused = isMicOff,
-                    textOnlyMode = state.selectedMode == TranslatorMode.TEXT_ONLY,
-                    onSpeakClick = { triggerMicListening() },
-                    onToggleKeyboard = { viewModel.toggleTextInputBar() },
-                    onPauseResumeClick = {
-                        if (isMicOff) {
-                            if (ttsState.playbackState == AudioPlaybackState.PAUSED) {
-                                viewModel.togglePauseOrResume()
-                            } else {
-                                triggerMicListening()
+                Spacer(modifier = Modifier.width(10.dp))
+
+                LiquidGlassCircleButton(
+                    onClick = onExpand,
+                    contentDescription = strings.expand,
+                    size = 38.dp,
+                    modifier = Modifier.testTag("results_expand_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = VoxWhite,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+
+        val originalSize = if (compactTypography) 21.sp else 25.sp
+        val translatedSize = if (compactTypography) 26.sp else 31.sp
+
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(if (compactTypography) 14.dp else 20.dp)
+        ) {
+            items(state.segments, key = { it.id }) { segment ->
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = segment.originalText,
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontSize = originalSize,
+                            lineHeight = (originalSize.value + 6).sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = VoxSansFamily
+                        ),
+                        color = VoxWhite
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    HorizontalDivider(thickness = 1.dp, color = VoxDivider)
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = segment.translatedText,
+                        style = MaterialTheme.typography.displaySmall.copy(
+                            fontSize = translatedSize,
+                            lineHeight = (translatedSize.value + 7).sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = VoxSansFamily
+                        ),
+                        color = VoxWhite,
+                        modifier = Modifier.clickable { onSpeakSegment(segment) }
+                    )
+                    if (state.selectedMode != TranslatorMode.TEXT_ONLY) {
+                        Row(
+                            modifier = Modifier.padding(top = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(
+                                onClick = { onSpeakSegment(segment) },
+                                modifier = Modifier.testTag("segment_play_${segment.id}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                                    contentDescription = strings.speakAction,
+                                    tint = VoxBlueAccent,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (ttsState.activeItemId == segment.id &&
+                                        ttsState.playbackState == AudioPlaybackState.PLAYING
+                                    ) strings.speakingNow else strings.speakLocalPiper,
+                                    color = VoxBlueAccent,
+                                    fontSize = 13.sp,
+                                    fontFamily = VoxSansFamily
+                                )
                             }
-                        } else {
-                            viewModel.pauseOrMuteMic()
                         }
                     }
-                )
+                }
             }
+
+            if (state.partialTranscript.isNotBlank()) {
+                item(key = "live_partial") {
+                    Text(
+                        text = state.partialTranscript,
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontSize = originalSize,
+                            lineHeight = (originalSize.value + 6).sp,
+                            fontFamily = VoxSansFamily
+                        ),
+                        color = VoxTextSecondary
+                    )
+                }
+            }
+
+            if (state.isTranslating) {
+                item(key = "translating_indicator") {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            color = VoxBlueAccent,
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = strings.translating,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = VoxSansFamily),
+                            color = VoxTextSecondary
+                        )
+                    }
+                }
+            }
+        }
+
+        val activeError = state.errorMessage ?: ttsState.lastError
+        if (!activeError.isNullOrBlank()) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = VoxError.copy(alpha = 0.16f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = activeError,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = VoxSansFamily),
+                        color = VoxWhite,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = onOpenSettings) {
+                        Text(strings.settingsLabel, color = VoxBlueAccent, fontFamily = VoxSansFamily)
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(visible = state.showTextInputBar) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = state.textInput,
+                    onValueChange = onTextInputChanged,
+                    placeholder = {
+                        Text(
+                            "${strings.enterTextHint} (${state.sourceLanguage.nativeLabel.lowercase()})…",
+                            color = VoxTextSecondary,
+                            fontFamily = VoxSansFamily
+                        )
+                    },
+                    singleLine = false,
+                    maxLines = 3,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = { onSubmitText() }),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = VoxBlueAccent,
+                        unfocusedBorderColor = VoxDivider,
+                        focusedContainerColor = VoxDarkGray,
+                        unfocusedContainerColor = VoxDarkGray,
+                        focusedTextColor = VoxWhite,
+                        unfocusedTextColor = VoxWhite
+                    ),
+                    shape = RoundedCornerShape(28.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("realtime_text_input")
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                LiquidGlassCircleButton(
+                    onClick = onSubmitText,
+                    contentDescription = strings.translateAction,
+                    size = 50.dp,
+                    glassColor = VoxBlueAccent,
+                    glassAlpha = 0.90f,
+                    modifier = Modifier.testTag("realtime_send_text_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Send,
+                        contentDescription = null,
+                        tint = VoxWhite
+                    )
+                }
             }
         }
     }
@@ -578,8 +684,11 @@ fun RealtimeTranslationScreen(
 @Composable
 fun ProximityInstructionCard(
     onSkip: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
 ) {
+    val strings = LocalAppStrings.current
+    val cardHeight = if (compact) 94.dp else 114.dp
     LiquidGlassCard(
         shape = RoundedCornerShape(30.dp),
         tint = VoxSlateIllustration,
@@ -589,30 +698,34 @@ fun ProximityInstructionCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(114.dp)
-                .padding(start = 20.dp),
+                .height(cardHeight)
+                .padding(start = 18.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(vertical = 16.dp),
+                    .padding(vertical = if (compact) 10.dp else 16.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Поднесите телефон к уху.",
+                    text = strings.holdPhoneToEar,
                     style = MaterialTheme.typography.titleMedium.copy(
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Medium
+                        fontSize = if (compact) 14.sp else 16.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = VoxSansFamily
                     ),
-                    color = VoxWhite
+                    color = VoxWhite,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(if (compact) 4.dp else 10.dp))
                 Text(
-                    text = "Пропустить",
+                    text = strings.skip,
                     style = MaterialTheme.typography.titleSmall.copy(
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontSize = if (compact) 14.sp else 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = VoxSansFamily
                     ),
                     color = Color(0xFF4C9BFF),
                     modifier = Modifier
@@ -624,10 +737,10 @@ fun ProximityInstructionCard(
             }
             Image(
                 painter = painterResource(id = R.drawable.img_proximity_woman_1797067835666),
-                contentDescription = "Поднесите телефон к уху",
+                contentDescription = strings.holdPhoneToEar,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .size(114.dp)
+                    .size(cardHeight)
                     .clip(RoundedCornerShape(topEnd = 30.dp, bottomEnd = 30.dp))
             )
         }
@@ -642,10 +755,12 @@ fun TranslatorBottomDock(
     rmsLevel: Float = 0f,
     isPaused: Boolean,
     textOnlyMode: Boolean,
+    standaloneCard: Boolean = false,
     onSpeakClick: () -> Unit,
     onToggleKeyboard: () -> Unit,
     onPauseResumeClick: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     val activeGlow = isListening || isAudioActive
     val speakingStrength by animateFloatAsState(
         targetValue = when {
@@ -697,7 +812,6 @@ fun TranslatorBottomDock(
     Box(
         modifier = Modifier.fillMaxWidth()
     ) {
-        // Soft ambient top bloom floating slightly above the dock border when speaking
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
@@ -744,7 +858,11 @@ fun TranslatorBottomDock(
             }
         }
 
-        val dockShape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)
+        val dockShape = if (standaloneCard) {
+            RoundedCornerShape(34.dp)
+        } else {
+            RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -754,7 +872,12 @@ fun TranslatorBottomDock(
                 .border(
                     border = BorderStroke(
                         1.dp,
-                        Brush.verticalGradient(listOf(VoxWhite.copy(alpha = 0.16f), Color.Transparent))
+                        Brush.verticalGradient(
+                            listOf(
+                                VoxWhite.copy(alpha = 0.18f),
+                                if (standaloneCard) VoxWhite.copy(alpha = 0.06f) else Color.Transparent
+                            )
+                        )
                     ),
                     shape = dockShape
                 )
@@ -762,7 +885,6 @@ fun TranslatorBottomDock(
             Box(
                 modifier = Modifier.fillMaxWidth()
             ) {
-                // Living, voice-reactive aurora radiating downward behind "Могу переводить"
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -791,7 +913,6 @@ fun TranslatorBottomDock(
                     val bloomAlpha = (0.14f + speakingStrength * 0.24f + smoothRms * 0.16f + shimmer * (if (activeGlow) 0.06f else 0.02f))
                         .coerceIn(0.05f, 0.62f)
 
-                    // Left cyan-teal aurora lobe
                     val c1X = w * (0.24f + 0.09f * waveA)
                     val r1 = w * 0.38f * spreadFactor
                     drawCircle(
@@ -808,7 +929,6 @@ fun TranslatorBottomDock(
                         center = Offset(c1X, 0f)
                     )
 
-                    // Center electric blue / violet aurora lobe
                     val c2X = w * (0.50f + 0.11f * waveB)
                     val r2 = w * 0.42f * spreadFactor
                     drawCircle(
@@ -826,7 +946,6 @@ fun TranslatorBottomDock(
                         blendMode = BlendMode.Plus
                     )
 
-                    // Right coral / magenta aurora lobe
                     val c3X = w * (0.78f - 0.08f * waveA)
                     val r3 = w * 0.36f * spreadFactor
                     drawCircle(
@@ -843,7 +962,6 @@ fun TranslatorBottomDock(
                         center = Offset(c3X, 0f)
                     )
 
-                    // Vertical soft fade so the aurora melts seamlessly into VoxDockSurface
                     drawRect(
                         brush = Brush.verticalGradient(
                             colors = listOf(
@@ -856,7 +974,6 @@ fun TranslatorBottomDock(
                         )
                     )
 
-                    // Top glowing horizon strand
                     val lineAlpha = (0.35f + speakingStrength * 0.55f + smoothRms * 0.15f).coerceIn(0.2f, 1f)
                     val strokeH = (2.8.dp.toPx() + speakingStrength * 1.4.dp.toPx() + smoothRms * 1.6.dp.toPx())
                     val stopMid = (0.5f + 0.14f * waveB).coerceIn(0.25f, 0.75f)
@@ -885,7 +1002,8 @@ fun TranslatorBottomDock(
                         text = statusText,
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium
+                            fontWeight = FontWeight.Medium,
+                            fontFamily = VoxSansFamily
                         ),
                         color = VoxWhite,
                         maxLines = 1,
@@ -899,7 +1017,6 @@ fun TranslatorBottomDock(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Liquid Glass "Говорите" button (or Keyboard toggle in Text Only)
                         LiquidGlassPillButton(
                             onClick = if (textOnlyMode) onToggleKeyboard else onSpeakClick,
                             shape = CircleShape,
@@ -919,24 +1036,25 @@ fun TranslatorBottomDock(
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = when {
-                                    textOnlyMode -> "Текст"
-                                    isListening -> "Слушаю…"
-                                    else -> "Говорите"
+                                    textOnlyMode -> strings.textLabel
+                                    isListening -> strings.listening
+                                    else -> strings.modeSpeak
                                 },
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 16.sp,
                                     fontFamily = VoxSansFamily
                                 ),
-                                color = VoxWhite
+                                color = VoxWhite,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
 
-                        // Keyboard quick toggle button when not in textOnly mode
                         if (!textOnlyMode) {
                             LiquidGlassCircleButton(
                                 onClick = onToggleKeyboard,
-                                contentDescription = "Ввод текста",
+                                contentDescription = strings.enterTextHint,
                                 size = 54.dp,
                                 glassColor = VoxDarkGrayElevated,
                                 glassAlpha = 0.85f,
@@ -951,7 +1069,6 @@ fun TranslatorBottomDock(
                             }
                         }
 
-                        // Red Pause button -> Blue Microphone button when microphone is turned off
                         LiquidGlassPillButton(
                             onClick = onPauseResumeClick,
                             shape = CircleShape,
@@ -972,7 +1089,7 @@ fun TranslatorBottomDock(
                             ) { micIsOff ->
                                 Icon(
                                     imageVector = if (micIsOff) Icons.Rounded.Mic else Icons.Rounded.Pause,
-                                    contentDescription = if (micIsOff) "Включить микрофон" else "Отключить микрофон (пауза)",
+                                    contentDescription = if (micIsOff) strings.turnMicOn else strings.turnMicOffPause,
                                     tint = if (micIsOff) VoxWhite else Color.Black,
                                     modifier = Modifier.size(24.dp)
                                 )

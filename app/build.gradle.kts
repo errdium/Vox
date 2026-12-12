@@ -31,7 +31,7 @@ if (!sherpaAarFile.exists() || sherpaAarFile.length() < 1_000_000L) {
           instanceFollowRedirects = false
           connectTimeout = 20_000
           readTimeout = 60_000
-          setRequestProperty("User-Agent", "VOX-Gradle-Setup/1.0")
+          setRequestProperty("User-Agent", "Kara-Gradle-Setup/1.0")
         }
         val code = conn.responseCode
         if (code in 300..399) {

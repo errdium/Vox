@@ -41,8 +41,8 @@ class OpenRouterProvider(
     )
 
     private val extraHeaders = mapOf(
-        "HTTP-Referer" to "https://vox-android.local",
-        "X-Title" to "VOX AI Translator"
+        "HTTP-Referer" to "https://kara-android.local",
+        "X-Title" to "Kara AI Translator"
     )
 
     override suspend fun fetchModels(apiKey: String?): ModelDiscoveryResult = withContext(Dispatchers.IO) {

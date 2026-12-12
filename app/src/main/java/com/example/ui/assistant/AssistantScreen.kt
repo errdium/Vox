@@ -1,9 +1,5 @@
 package com.example.ui.assistant
 
-import android.Manifest
-import android.content.pm.PackageManager
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -14,6 +10,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -40,15 +37,14 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -65,7 +61,6 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.AddComment
 import androidx.compose.material.icons.rounded.Check
@@ -117,7 +112,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -131,13 +125,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.audio.AudioPlaybackState
-import com.example.data.local.ChatMessageEntity
 import com.example.domain.ai.AIRole
+import com.example.ui.theme.AdaptiveContainer
 import com.example.ui.theme.LiquidGlassCard
 import com.example.ui.theme.LiquidGlassCircleButton
+import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.VoxBlueAccent
 import com.example.ui.theme.VoxBlueAccentBright
 import com.example.ui.theme.VoxBlueGrayCard
@@ -165,11 +159,11 @@ fun AssistantScreen(
     onBack: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
-    val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val strings = LocalAppStrings.current
 
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -197,7 +191,7 @@ fun AssistantScreen(
     val modelShortLabel = activeModelId
         .substringAfterLast('/')
         .takeIf { it.isNotBlank() }
-        ?: (activeProvider?.config?.displayName ?: "Выбрать модель")
+        ?: (activeProvider?.config?.displayName ?: strings.selectModel)
 
     val listState = rememberLazyListState()
     LaunchedEffect(messages.size, state.streamingDraft.length) {
@@ -209,33 +203,11 @@ fun AssistantScreen(
         }
     }
 
-    val micPermLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) viewModel.toggleVoiceInput()
-    }
-
-    fun onVoiceInputClick() {
-        val granted = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.RECORD_AUDIO
-        ) == PackageManager.PERMISSION_GRANTED
-        if (granted) {
-            viewModel.toggleVoiceInput()
-        } else {
-            micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
-        }
-    }
-
-    val starterPrompts = listOf(
-        "Give me an antonym for generous",
-        "Объясни разницу между despite и although",
-        "Составь мини-тест по английским словам",
-        "Explain an operating system kernel"
-    )
+    val starterPrompts = strings.starterPrompts
+    val isChatStarted = messages.isNotEmpty() || state.streamingDraft.isNotBlank() || state.isGenerating
 
     // Movable prompt field preserves focus when expanding from single-line to multi-line layout
-    val movableInputField = remember {
+    val movableInputField = remember(strings.askKara) {
         movableContentOf { textValue: String, onValueChange: (String) -> Unit, onSubmit: () -> Unit, onLines: (Int) -> Unit ->
             Box(
                 modifier = Modifier
@@ -246,7 +218,7 @@ fun AssistantScreen(
             ) {
                 if (textValue.isEmpty()) {
                     Text(
-                        text = "Спросите VOX",
+                        text = strings.askKara,
                         style = MaterialTheme.typography.bodyLarge.copy(
                             fontSize = 17.sp,
                             fontFamily = VoxSansFamily
@@ -279,6 +251,148 @@ fun AssistantScreen(
         }
     }
 
+    @Composable
+    fun SidebarPanelContent(
+        onCloseIfDrawer: () -> Unit
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            LiquidGlassCard(
+                onClick = {
+                    onCloseIfDrawer()
+                    viewModel.stopSpeech()
+                    onBack()
+                },
+                shape = RoundedCornerShape(24.dp),
+                tint = Color(0xFF151E35),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, tint = VoxWhite, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(strings.mainMenu, style = MaterialTheme.typography.titleSmall, color = VoxWhite)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                LiquidGlassCard(
+                    onClick = { viewModel.toggleAutoSpeakAssistant() },
+                    shape = RoundedCornerShape(24.dp),
+                    tint = if (settings.autoSpeakAssistant) VoxBlueAccent else Color(0xFF151E35),
+                    tintAlpha = if (settings.autoSpeakAssistant) 0.35f else 0.72f,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = if (settings.autoSpeakAssistant) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
+                            contentDescription = null,
+                            tint = if (settings.autoSpeakAssistant) VoxBlueAccentBright else VoxTextSecondary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(strings.voiceOutput, style = MaterialTheme.typography.labelMedium, color = VoxWhite)
+                    }
+                }
+
+                LiquidGlassCard(
+                    onClick = {
+                        onCloseIfDrawer()
+                        onOpenSettings()
+                    },
+                    shape = RoundedCornerShape(24.dp),
+                    tint = Color(0xFF151E35),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(Icons.Outlined.Settings, contentDescription = null, tint = VoxWhite, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(strings.settingsLabel, style = MaterialTheme.typography.labelMedium, color = VoxWhite)
+                    }
+                }
+            }
+
+            HorizontalDivider(color = VoxDivider, modifier = Modifier.padding(vertical = 14.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(strings.chatHistory, style = MaterialTheme.typography.titleMedium, color = VoxWhite)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LiquidGlassCircleButton(
+                        onClick = {
+                            viewModel.clearCurrentConversation()
+                            onCloseIfDrawer()
+                        },
+                        contentDescription = strings.clearLabel,
+                        size = 40.dp
+                    ) {
+                        Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = VoxTextSecondary, modifier = Modifier.size(18.dp))
+                    }
+                    LiquidGlassCircleButton(
+                        onClick = {
+                            viewModel.newConversation()
+                            onCloseIfDrawer()
+                        },
+                        contentDescription = strings.newChat,
+                        size = 40.dp,
+                        glassColor = VoxBlueAccent,
+                        glassAlpha = 0.35f
+                    ) {
+                        Icon(Icons.Rounded.AddComment, contentDescription = null, tint = VoxBlueAccentBright, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(conversations, key = { it.id }) { conv ->
+                    val isSelected = conv.id == state.activeConversationId
+                    LiquidGlassCard(
+                        onClick = {
+                            viewModel.selectConversation(conv.id)
+                            onCloseIfDrawer()
+                        },
+                        shape = RoundedCornerShape(22.dp),
+                        tint = if (isSelected) VoxBlueGrayCard else Color(0xFF13192A),
+                        tintAlpha = if (isSelected) 0.85f else 0.65f,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = conv.title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = VoxWhite,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(14.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
@@ -287,142 +401,9 @@ fun AssistantScreen(
                 drawerContentColor = VoxWhite,
                 drawerShape = RoundedCornerShape(topEnd = 34.dp, bottomEnd = 34.dp)
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    LiquidGlassCard(
-                        onClick = {
-                            scope.launch { drawerState.close() }
-                            viewModel.stopSpeech()
-                            onBack()
-                        },
-                        shape = RoundedCornerShape(24.dp),
-                        tint = Color(0xFF151E35),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, tint = VoxWhite, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text("Главное меню", style = MaterialTheme.typography.titleSmall, color = VoxWhite)
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        LiquidGlassCard(
-                            onClick = { viewModel.toggleAutoSpeakAssistant() },
-                            shape = RoundedCornerShape(24.dp),
-                            tint = if (settings.autoSpeakAssistant) VoxBlueAccent else Color(0xFF151E35),
-                            tintAlpha = if (settings.autoSpeakAssistant) 0.35f else 0.72f,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Icon(
-                                    imageVector = if (settings.autoSpeakAssistant) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
-                                    contentDescription = null,
-                                    tint = if (settings.autoSpeakAssistant) VoxBlueAccentBright else VoxTextSecondary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Озвучка", style = MaterialTheme.typography.labelMedium, color = VoxWhite)
-                            }
-                        }
-
-                        LiquidGlassCard(
-                            onClick = {
-                                scope.launch { drawerState.close() }
-                                onOpenSettings()
-                            },
-                            shape = RoundedCornerShape(24.dp),
-                            tint = Color(0xFF151E35),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Icon(Icons.Outlined.Settings, contentDescription = null, tint = VoxWhite, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Настройки", style = MaterialTheme.typography.labelMedium, color = VoxWhite)
-                            }
-                        }
-                    }
-
-                    HorizontalDivider(color = VoxDivider, modifier = Modifier.padding(vertical = 14.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("История чатов", style = MaterialTheme.typography.titleMedium, color = VoxWhite)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            LiquidGlassCircleButton(
-                                onClick = {
-                                    viewModel.clearCurrentConversation()
-                                    scope.launch { drawerState.close() }
-                                },
-                                contentDescription = "Очистить",
-                                size = 40.dp
-                            ) {
-                                Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = VoxTextSecondary, modifier = Modifier.size(18.dp))
-                            }
-                            LiquidGlassCircleButton(
-                                onClick = {
-                                    viewModel.newConversation()
-                                    scope.launch { drawerState.close() }
-                                },
-                                contentDescription = "Новый чат",
-                                size = 40.dp,
-                                glassColor = VoxBlueAccent,
-                                glassAlpha = 0.35f
-                            ) {
-                                Icon(Icons.Rounded.AddComment, contentDescription = null, tint = VoxBlueAccentBright, modifier = Modifier.size(18.dp))
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(conversations, key = { it.id }) { conv ->
-                            val isSelected = conv.id == state.activeConversationId
-                            LiquidGlassCard(
-                                onClick = {
-                                    viewModel.selectConversation(conv.id)
-                                    scope.launch { drawerState.close() }
-                                },
-                                shape = RoundedCornerShape(22.dp),
-                                tint = if (isSelected) VoxBlueGrayCard else Color(0xFF13192A),
-                                tintAlpha = if (isSelected) 0.85f else 0.65f,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = conv.title,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = VoxWhite,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(14.dp)
-                                )
-                            }
-                        }
-                    }
-                }
+                SidebarPanelContent(
+                    onCloseIfDrawer = { scope.launch { drawerState.close() } }
+                )
             }
         }
     ) {
@@ -435,37 +416,68 @@ fun AssistantScreen(
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                // Black + deep dark blue gradient with 3D perspective flowing dot terrain
+                // Black + deep dark blue gradient with 3D perspective dot terrain (dots fade away once chat starts)
                 LiquidGlass3DBlueWaveBackdrop(
-                    isActive = state.isGenerating || state.isListeningVoiceInput,
+                    isActive = state.isGenerating,
+                    showDots = !isChatStarted,
                     modifier = Modifier.fillMaxSize()
                 )
 
-                Column(
+                AdaptiveContainer(
                     modifier = Modifier
                         .fillMaxSize()
-                        .statusBarsPadding()
-                        .navigationBarsPadding()
-                        .imePadding()
-                        .widthIn(max = 760.dp)
-                        .align(Alignment.TopCenter)
-                ) {
-                    // Top Bar: [ (=) ]  ModelName v  [ (sparkle-pen) ]
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        LiquidGlassCircleButton(
-                            onClick = { scope.launch { drawerState.open() } },
-                            contentDescription = "Меню и история",
-                            modifier = Modifier.testTag("assistant_menu_button")
-                        ) {
-                            TwoLineMenuGlyph()
+                        .safeDrawingPadding()
+                ) { metrics ->
+                    val showPermanentSidebar = metrics.usePermanentSidebar
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        if (showPermanentSidebar) {
+                            LiquidGlassCard(
+                                shape = RoundedCornerShape(30.dp),
+                                tint = Color(0xFF0B1122),
+                                tintAlpha = 0.82f,
+                                highlightBorderAlpha = 0.22f,
+                                modifier = Modifier
+                                    .width(296.dp)
+                                    .fillMaxHeight()
+                                    .padding(start = 14.dp, top = 10.dp, bottom = 10.dp)
+                                    .testTag("assistant_permanent_sidebar")
+                            ) {
+                                SidebarPanelContent(onCloseIfDrawer = {})
+                            }
                         }
 
-                        Spacer(modifier = Modifier.width(12.dp))
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                            contentAlignment = Alignment.TopCenter
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .widthIn(max = 820.dp)
+                            ) {
+                                // Top Bar: [ (=) ]  ModelName v  [ (sparkle-pen) ]
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(
+                                            horizontal = 16.dp,
+                                            vertical = if (metrics.isCompactHeight) 4.dp else 10.dp
+                                        ),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (!showPermanentSidebar) {
+                                        LiquidGlassCircleButton(
+                                            onClick = { scope.launch { drawerState.open() } },
+                                            contentDescription = strings.menuAndHistory,
+                                            modifier = Modifier.testTag("assistant_menu_button")
+                                        ) {
+                                            TwoLineMenuGlyph()
+                                        }
+
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                    }
 
                         // Model selector pill with iOS 27 spring press reaction
                         Box(modifier = Modifier.weight(1f)) {
@@ -505,7 +517,7 @@ fun AssistantScreen(
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Icon(
                                     imageVector = Icons.Rounded.KeyboardArrowDown,
-                                    contentDescription = "Сменить модель",
+                                    contentDescription = strings.changeModel,
                                     tint = VoxTextSecondary,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -531,7 +543,7 @@ fun AssistantScreen(
                                                     fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal
                                                 )
                                                 Text(
-                                                    text = pModel.ifBlank { "Модель не задана" },
+                                                    text = pModel.ifBlank { strings.modelNotSet },
                                                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = VoxSansFamily),
                                                     color = if (pModel.isBlank()) VoxTextMuted else VoxBlueAccentBright
                                                 )
@@ -550,7 +562,7 @@ fun AssistantScreen(
                                 }
                                 HorizontalDivider(color = VoxWhite.copy(alpha = 0.1f))
                                 DropdownMenuItem(
-                                    text = { Text("Настройки моделей и ключей", color = VoxBlueAccentBright, fontFamily = VoxSansFamily) },
+                                    text = { Text(strings.modelAndKeySettings, color = VoxBlueAccentBright, fontFamily = VoxSansFamily) },
                                     leadingIcon = {
                                         Icon(Icons.Outlined.Settings, contentDescription = null, tint = VoxBlueAccentBright)
                                     },
@@ -564,7 +576,7 @@ fun AssistantScreen(
 
                         LiquidGlassCircleButton(
                             onClick = { viewModel.newConversation() },
-                            contentDescription = "Новый чат",
+                            contentDescription = strings.newChat,
                             modifier = Modifier.testTag("assistant_new_chat_button")
                         ) {
                             SparkleComposeGlyph()
@@ -595,8 +607,8 @@ fun AssistantScreen(
                                     Text(
                                         text = greeting,
                                         style = MaterialTheme.typography.headlineMedium.copy(
-                                            fontSize = 30.sp,
-                                            lineHeight = 36.sp,
+                                            fontSize = if (metrics.isCompactHeight) 24.sp else 30.sp,
+                                            lineHeight = if (metrics.isCompactHeight) 30.sp else 36.sp,
                                             fontWeight = FontWeight.Medium,
                                             fontFamily = VoxSansFamily
                                         ),
@@ -693,7 +705,7 @@ fun AssistantScreen(
                                                         DropdownMenuItem(
                                                             text = {
                                                                 Text(
-                                                                    text = "Редактировать",
+                                                                    text = strings.editAction,
                                                                     color = VoxWhite,
                                                                     fontFamily = VoxSansFamily,
                                                                     fontWeight = FontWeight.Medium
@@ -715,7 +727,7 @@ fun AssistantScreen(
                                                         DropdownMenuItem(
                                                             text = {
                                                                 Text(
-                                                                    text = "Копировать",
+                                                                    text = strings.copyAction,
                                                                     color = VoxWhite,
                                                                     fontFamily = VoxSansFamily,
                                                                     fontWeight = FontWeight.Medium
@@ -766,7 +778,7 @@ fun AssistantScreen(
                                                                 AudioPlaybackState.PAUSED -> Icons.Rounded.PlayArrow
                                                                 AudioPlaybackState.IDLE -> Icons.AutoMirrored.Rounded.VolumeUp
                                                             },
-                                                            contentDescription = "Озвучить локально",
+                                                            contentDescription = strings.speakAction,
                                                             tint = if (isSpeakingThis) VoxBlueAccentBright else VoxTextSecondary,
                                                             modifier = Modifier.size(18.dp)
                                                         )
@@ -779,7 +791,7 @@ fun AssistantScreen(
                                                         ) {
                                                             Icon(
                                                                 imageVector = Icons.Rounded.Stop,
-                                                                contentDescription = "Стоп озвучивания",
+                                                                contentDescription = strings.stopSpeech,
                                                                 tint = VoxRedPause,
                                                                 modifier = Modifier.size(18.dp)
                                                             )
@@ -792,7 +804,7 @@ fun AssistantScreen(
                                                     ) {
                                                         Icon(
                                                             imageVector = Icons.Rounded.ContentCopy,
-                                                            contentDescription = "Копировать",
+                                                            contentDescription = strings.copyAction,
                                                             tint = VoxTextSecondary,
                                                             modifier = Modifier.size(17.dp)
                                                         )
@@ -805,7 +817,7 @@ fun AssistantScreen(
                                                         ) {
                                                             Icon(
                                                                 imageVector = Icons.Rounded.Refresh,
-                                                                contentDescription = "Перегенерировать",
+                                                                contentDescription = strings.regenerate,
                                                                 tint = VoxTextSecondary,
                                                                 modifier = Modifier.size(18.dp)
                                                             )
@@ -851,7 +863,7 @@ fun AssistantScreen(
                                                     )
                                                     Spacer(modifier = Modifier.width(10.dp))
                                                     Text(
-                                                        text = "Генерация ответа…",
+                                                        text = strings.generatingResponse,
                                                         color = VoxTextSecondary,
                                                         fontFamily = VoxSansFamily,
                                                         fontSize = 14.sp
@@ -894,7 +906,7 @@ fun AssistantScreen(
                                     viewModel.clearError()
                                     onOpenSettings()
                                 }) {
-                                    Text("Настройки", color = VoxBlueAccentBright, fontFamily = VoxSansFamily)
+                                    Text(strings.settingsLabel, color = VoxBlueAccentBright, fontFamily = VoxSansFamily)
                                 }
                             }
                         }
@@ -927,7 +939,7 @@ fun AssistantScreen(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Редактирование сообщения",
+                                    text = strings.editingMessage,
                                     style = MaterialTheme.typography.labelMedium.copy(fontFamily = VoxSansFamily),
                                     color = VoxWhite,
                                     modifier = Modifier.weight(1f)
@@ -938,7 +950,7 @@ fun AssistantScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Close,
-                                        contentDescription = "Отменить редактирование",
+                                        contentDescription = strings.cancelEditing,
                                         tint = VoxTextSecondary,
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -1007,7 +1019,7 @@ fun AssistantScreen(
                                             }
                                             .clip(CircleShape)
                                             .background(VoxWhite.copy(alpha = 0.14f * plusGlow))
-                                            .semantics { contentDescription = "Быстрые действия" }
+                                            .semantics { contentDescription = strings.quickActions }
                                             .clickable(
                                                 interactionSource = plusInteraction,
                                                 indication = ripple(bounded = true, color = VoxWhite.copy(alpha = 0.22f)),
@@ -1046,7 +1058,7 @@ fun AssistantScreen(
                                         }
                                         HorizontalDivider(color = VoxWhite.copy(alpha = 0.1f))
                                         DropdownMenuItem(
-                                            text = { Text("Настройки AI Core", color = VoxBlueAccentBright, fontFamily = VoxSansFamily) },
+                                            text = { Text(strings.aiCoreSettings, color = VoxBlueAccentBright, fontFamily = VoxSansFamily) },
                                             leadingIcon = {
                                                 Icon(Icons.Outlined.Settings, contentDescription = null, tint = VoxBlueAccentBright)
                                             },
@@ -1056,7 +1068,7 @@ fun AssistantScreen(
                                             }
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("Выйти в главное меню", color = VoxTextSecondary, fontFamily = VoxSansFamily) },
+                                            text = { Text(strings.exitToMainMenu, color = VoxTextSecondary, fontFamily = VoxSansFamily) },
                                             leadingIcon = {
                                                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, tint = VoxTextSecondary)
                                             },
@@ -1071,130 +1083,97 @@ fun AssistantScreen(
                             }
 
                             @Composable
-                            fun MicAndSendActionSlots() {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    val micInteraction = remember { MutableInteractionSource() }
-                                    val (micScale, micGlow) = rememberLiquidGlassPressState(micInteraction, pressedScale = 0.88f)
-                                    Box(
-                                        modifier = Modifier
-                                            .size(44.dp)
-                                            .graphicsLayer {
-                                                scaleX = micScale
-                                                scaleY = micScale
-                                            }
-                                            .clip(CircleShape)
-                                            .background(VoxWhite.copy(alpha = 0.14f * micGlow))
-                                            .semantics { contentDescription = "Голосовой ввод" }
-                                            .clickable(
-                                                interactionSource = micInteraction,
-                                                indication = ripple(bounded = true, color = VoxWhite.copy(alpha = 0.22f)),
-                                                role = Role.Button,
-                                                onClick = { onVoiceInputClick() }
+                            fun SendActionSlot() {
+                                // Far-right Send Button (mic removed per user request):
+                                // Upward arrow always when idle/ready; Vibrant cobalt blue when non-empty, sleek gray when empty
+                                val sendTargetBg = when {
+                                    state.isGenerating -> VoxRedPause
+                                    hasText -> Color(0xFF1A4FD6)
+                                    else -> VoxSendGray
+                                }
+                                val animatedSendBg by animateColorAsState(
+                                    targetValue = sendTargetBg,
+                                    animationSpec = tween(durationMillis = 240),
+                                    label = "send_button_bg"
+                                )
+                                val arrowTint by animateColorAsState(
+                                    targetValue = if (state.isGenerating || hasText) VoxWhite else Color(0xFFA7ADBA),
+                                    animationSpec = tween(durationMillis = 220),
+                                    label = "send_arrow_tint"
+                                )
+                                val sendInteraction = remember { MutableInteractionSource() }
+                                val (sendScale, sendGlow) = rememberLiquidGlassPressState(sendInteraction, pressedScale = 0.88f)
+
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .graphicsLayer {
+                                            scaleX = sendScale
+                                            scaleY = sendScale
+                                        }
+                                        .clip(CircleShape)
+                                        .background(
+                                            Brush.verticalGradient(
+                                                colors = listOf(
+                                                    animatedSendBg.copy(alpha = (0.98f).coerceAtMost(1f)),
+                                                    animatedSendBg.copy(alpha = 0.84f)
+                                                )
                                             )
-                                            .testTag("assistant_mic_button"),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Mic,
-                                            contentDescription = null,
-                                            tint = if (state.isListeningVoiceInput) Color(0xFF56CCF2) else VoxWhite.copy(alpha = 0.86f),
-                                            modifier = Modifier.size(22.dp)
+                                        )
+                                        .border(
+                                            width = 1.dp,
+                                            brush = Brush.verticalGradient(
+                                                colors = listOf(
+                                                    VoxWhite.copy(alpha = (0.28f + 0.25f * sendGlow).coerceIn(0f, 0.7f)),
+                                                    VoxWhite.copy(alpha = 0.06f)
+                                                )
+                                            ),
+                                            shape = CircleShape
+                                        )
+                                        .semantics {
+                                            contentDescription = if (state.isGenerating) strings.stop else strings.send
+                                        }
+                                        .clickable(
+                                            interactionSource = sendInteraction,
+                                            indication = ripple(bounded = true, color = VoxWhite.copy(alpha = 0.24f)),
+                                            role = Role.Button,
+                                            onClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                when {
+                                                    state.isGenerating -> viewModel.stopGeneration()
+                                                    hasText -> viewModel.sendPrompt()
+                                                }
+                                            }
+                                        )
+                                        .testTag(
+                                            if (state.isGenerating) "assistant_stop_button" else "assistant_send_button"
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (sendGlow > 0.02f) {
+                                        Box(
+                                            modifier = Modifier
+                                                .matchParentSize()
+                                                .background(VoxWhite.copy(alpha = 0.18f * sendGlow))
                                         )
                                     }
-
-                                    Spacer(modifier = Modifier.width(6.dp))
-
-                                    // Far-right Send Button matching the attached screenshots:
-                                    // Upward arrow always when idle/ready; Vibrant cobalt blue when non-empty, sleek gray when empty
-                                    val sendTargetBg = when {
-                                        state.isGenerating -> VoxRedPause
-                                        hasText -> Color(0xFF1A4FD6)
-                                        else -> VoxSendGray
-                                    }
-                                    val animatedSendBg by animateColorAsState(
-                                        targetValue = sendTargetBg,
-                                        animationSpec = tween(durationMillis = 240),
-                                        label = "send_button_bg"
-                                    )
-                                    val arrowTint by animateColorAsState(
-                                        targetValue = if (state.isGenerating || hasText) VoxWhite else Color(0xFFA7ADBA),
-                                        animationSpec = tween(durationMillis = 220),
-                                        label = "send_arrow_tint"
-                                    )
-                                    val sendInteraction = remember { MutableInteractionSource() }
-                                    val (sendScale, sendGlow) = rememberLiquidGlassPressState(sendInteraction, pressedScale = 0.88f)
-
-                                    Box(
-                                        modifier = Modifier
-                                            .size(44.dp)
-                                            .graphicsLayer {
-                                                scaleX = sendScale
-                                                scaleY = sendScale
-                                            }
-                                            .clip(CircleShape)
-                                            .background(
-                                                Brush.verticalGradient(
-                                                    colors = listOf(
-                                                        animatedSendBg.copy(alpha = (0.98f).coerceAtMost(1f)),
-                                                        animatedSendBg.copy(alpha = 0.84f)
-                                                    )
-                                                )
+                                    AnimatedContent(
+                                        targetState = state.isGenerating,
+                                        transitionSpec = {
+                                            (fadeIn(tween(180)) + scaleIn(initialScale = 0.8f, animationSpec = tween(180))) togetherWith
+                                                (fadeOut(tween(140)) + scaleOut(targetScale = 0.8f, animationSpec = tween(140)))
+                                        },
+                                        label = "send_stop_icon"
+                                    ) { generating ->
+                                        if (generating) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Stop,
+                                                contentDescription = null,
+                                                tint = VoxWhite,
+                                                modifier = Modifier.size(20.dp)
                                             )
-                                            .border(
-                                                width = 1.dp,
-                                                brush = Brush.verticalGradient(
-                                                    colors = listOf(
-                                                        VoxWhite.copy(alpha = (0.28f + 0.25f * sendGlow).coerceIn(0f, 0.7f)),
-                                                        VoxWhite.copy(alpha = 0.06f)
-                                                    )
-                                                ),
-                                                shape = CircleShape
-                                            )
-                                            .semantics {
-                                                contentDescription = if (state.isGenerating) "Остановить" else "Отправить"
-                                            }
-                                            .clickable(
-                                                interactionSource = sendInteraction,
-                                                indication = ripple(bounded = true, color = VoxWhite.copy(alpha = 0.24f)),
-                                                role = Role.Button,
-                                                onClick = {
-                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    when {
-                                                        state.isGenerating -> viewModel.stopGeneration()
-                                                        hasText -> viewModel.sendPrompt()
-                                                    }
-                                                }
-                                            )
-                                            .testTag(
-                                                if (state.isGenerating) "assistant_stop_button" else "assistant_send_button"
-                                            ),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        if (sendGlow > 0.02f) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .matchParentSize()
-                                                    .background(VoxWhite.copy(alpha = 0.18f * sendGlow))
-                                            )
-                                        }
-                                        AnimatedContent(
-                                            targetState = state.isGenerating,
-                                            transitionSpec = {
-                                                (fadeIn(tween(180)) + scaleIn(initialScale = 0.8f, animationSpec = tween(180))) togetherWith
-                                                    (fadeOut(tween(140)) + scaleOut(targetScale = 0.8f, animationSpec = tween(140)))
-                                            },
-                                            label = "send_stop_icon"
-                                        ) { generating ->
-                                            if (generating) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Stop,
-                                                    contentDescription = null,
-                                                    tint = VoxWhite,
-                                                    modifier = Modifier.size(20.dp)
-                                                )
-                                            } else {
-                                                UpwardSendArrowGlyph(tint = arrowTint)
-                                            }
+                                        } else {
+                                            UpwardSendArrowGlyph(tint = arrowTint)
                                         }
                                     }
                                 }
@@ -1219,7 +1198,7 @@ fun AssistantScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         PlusActionSlot()
-                                        MicAndSendActionSlots()
+                                        SendActionSlot()
                                     }
                                 }
                             } else {
@@ -1236,8 +1215,11 @@ fun AssistantScreen(
                                             { inputLineCount = it }
                                         )
                                     }
-                                    MicAndSendActionSlots()
+                                    SendActionSlot()
                                 }
+                            }
+                        }
+                    }
                             }
                         }
                     }
@@ -1397,12 +1379,20 @@ private fun SparkleComposeGlyph() {
 
 /**
  * Black-to-dark-blue gradient backdrop with a genuine 3D perspective particle wave field.
+ * When chat starts ([showDots] = false), the 3D dots smoothly fade away while keeping the
+ * black-to-dark-blue gradient backdrop intact.
  */
 @Composable
 private fun LiquidGlass3DBlueWaveBackdrop(
     isActive: Boolean,
+    showDots: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val dotsAlpha by animateFloatAsState(
+        targetValue = if (showDots) 1f else 0f,
+        animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing),
+        label = "dots_alpha"
+    )
     val infiniteTransition = rememberInfiniteTransition(label = "glass_3d_wave")
     val phase by infiniteTransition.animateFloat(
         initialValue = 0f,
@@ -1445,7 +1435,9 @@ private fun LiquidGlass3DBlueWaveBackdrop(
             center = Offset(w * 0.62f, h * 0.86f)
         )
 
-        // 3D perspective dot mesh flowing across X and depth Z
+        if (dotsAlpha <= 0.01f) return@Canvas
+
+        // 3D perspective dot mesh flowing across X and depth Z (only on fresh chat before first message)
         val cols = 28
         val rows = 20
         val focal = 1.85f
@@ -1488,10 +1480,10 @@ private fun LiquidGlass3DBlueWaveBackdrop(
                 val depthFade = (1f - zNorm * 0.78f).coerceIn(0.08f, 1f)
                 val edgeFade = (1f - kotlin.math.abs(xNorm) * 0.75f).coerceIn(0.15f, 1f)
                 val crestGlow = ((crest + 1f) * 0.5f).coerceIn(0f, 1f)
-                val alpha = (depthFade * edgeFade * (0.22f + 0.58f * crestGlow) * (if (isActive) 1.15f else 0.92f))
+                val alpha = (depthFade * edgeFade * (0.22f + 0.58f * crestGlow) * (if (isActive) 1.15f else 0.92f) * dotsAlpha)
                     .coerceIn(0f, 0.82f)
 
-                if (alpha > 0.03f) {
+                if (alpha > 0.02f) {
                     val dotRadius = (perspective * (1.25.dp.toPx() + 1.15.dp.toPx() * crestGlow))
                         .coerceIn(0.8.dp.toPx(), 3.6.dp.toPx())
                     val dotColor = lerp(farDotColor, nearDotColor, (depthFade * 0.65f + crestGlow * 0.35f).coerceIn(0f, 1f))

@@ -7,11 +7,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -367,7 +365,7 @@ class VoxRobolectricTest {
     }
 
     @Test
-    fun `AssistantScreen shows Edit and Copy on user message long press and activates edit mode`() {
+    fun `AssistantScreen shows Edit and Copy in user message actions and activates edit mode`() {
         runBlocking {
             val app = ApplicationProvider.getApplicationContext<VoxApplication>()
             val c = app.container
@@ -413,7 +411,7 @@ class VoxRobolectricTest {
             }
             composeTestRule.waitForIdle()
 
-            composeTestRule.onNodeWithTag("user_message_$userMsgId").performTouchInput { longClick() }
+            composeTestRule.onNodeWithTag("user_message_actions_$userMsgId").performClick()
             composeTestRule.waitForIdle()
 
             composeTestRule.onNodeWithText("Редактировать").assertIsDisplayed()

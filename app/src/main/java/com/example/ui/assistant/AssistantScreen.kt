@@ -28,7 +28,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,6 +67,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -677,91 +677,104 @@ fun AssistantScreen(
                                             )
                                     ) {
                                         if (isUser) {
-                                            // User Message: Rounded Liquid Glass capsule with long-press Edit / Copy menu
+                                            // User message with selectable text and explicit actions
                                             Column(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 horizontalAlignment = Alignment.End
                                             ) {
-                                                Box {
-                                                    val bubbleShape = RoundedCornerShape(28.dp)
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .widthIn(max = 580.dp)
-                                                            .clip(bubbleShape)
-                                                            .background(
-                                                                Brush.verticalGradient(
-                                                                    listOf(
-                                                                        Color(0xB8212E4F),
-                                                                        Color(0xC2131B33)
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.End
+                                                ) {
+                                                    Box(modifier = Modifier.weight(1f, fill = false)) {
+                                                        val bubbleShape = RoundedCornerShape(28.dp)
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .widthIn(max = 580.dp)
+                                                                .clip(bubbleShape)
+                                                                .background(
+                                                                    Brush.verticalGradient(
+                                                                        listOf(
+                                                                            Color(0xB8212E4F),
+                                                                            Color(0xC2131B33)
+                                                                        )
                                                                     )
                                                                 )
-                                                            )
-                                                            .border(
-                                                                width = 1.dp,
-                                                                brush = Brush.verticalGradient(
-                                                                    listOf(
-                                                                        VoxWhite.copy(alpha = 0.28f),
-                                                                        VoxWhite.copy(alpha = 0.08f)
-                                                                    )
-                                                                ),
-                                                                shape = bubbleShape
-                                                            )
-                                                            .combinedClickable(
-                                                                onClick = {},
-                                                                onLongClick = {
-                                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                                    activeUserMessageMenuId = msg.id
-                                                                }
-                                                            )
-                                                            .padding(horizontal = 18.dp, vertical = 13.dp)
-                                                            .testTag("user_message_${msg.id}")
-                                                    ) {
-                                                        Text(
-                                                            text = msg.content,
-                                                            style = MaterialTheme.typography.bodyLarge.copy(
-                                                                fontFamily = VoxSansFamily
-                                                            ),
-                                                            color = VoxWhite
-                                                        )
+                                                                .border(
+                                                                    width = 1.dp,
+                                                                    brush = Brush.verticalGradient(
+                                                                        listOf(
+                                                                            VoxWhite.copy(alpha = 0.28f),
+                                                                            VoxWhite.copy(alpha = 0.08f)
+                                                                        )
+                                                                    ),
+                                                                    shape = bubbleShape
+                                                                )
+                                                                .padding(horizontal = 18.dp, vertical = 13.dp)
+                                                                .testTag("user_message_${msg.id}")
+                                                        ) {
+                                                            SelectionContainer {
+                                                                Text(
+                                                                    text = msg.content,
+                                                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                                                        fontFamily = VoxSansFamily
+                                                                    ),
+                                                                    color = VoxWhite
+                                                                )
+                                                            }
+                                                        }
                                                     }
 
-                                                    DropdownMenu(
-                                                        expanded = activeUserMessageMenuId == msg.id,
-                                                        onDismissRequest = { activeUserMessageMenuId = null },
-                                                        containerColor = Color(0xEE10172A),
-                                                        border = BorderStroke(1.dp, VoxWhite.copy(alpha = 0.20f)),
-                                                        shape = RoundedCornerShape(24.dp)
-                                                    ) {
-                                                        DropdownMenuItem(
-                                                            text = {
-                                                                Text(
-                                                                    text = strings.editAction,
-                                                                    color = VoxWhite,
-                                                                    fontFamily = VoxSansFamily,
-                                                                    fontWeight = FontWeight.Medium
-                                                                )
-                                                            },
-                                                            onClick = {
-                                                                activeUserMessageMenuId = null
-                                                                viewModel.startEditingMessage(msg)
-                                                            },
-                                                            modifier = Modifier.testTag("edit_message_action")
-                                                        )
-                                                        DropdownMenuItem(
-                                                            text = {
-                                                                Text(
-                                                                    text = strings.copyAction,
-                                                                    color = VoxWhite,
-                                                                    fontFamily = VoxSansFamily,
-                                                                    fontWeight = FontWeight.Medium
-                                                                )
-                                                            },
-                                                            onClick = {
-                                                                activeUserMessageMenuId = null
-                                                                clipboard.setText(AnnotatedString(msg.content))
-                                                            },
-                                                            modifier = Modifier.testTag("copy_message_action")
-                                                        )
+                                                    Box {
+                                                        IconButton(
+                                                            onClick = { activeUserMessageMenuId = msg.id },
+                                                            modifier = Modifier.testTag("user_message_actions_${msg.id}")
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Rounded.MoreVert,
+                                                                contentDescription = strings.messageActions,
+                                                                tint = VoxTextSecondary
+                                                            )
+                                                        }
+                                                        DropdownMenu(
+                                                            expanded = activeUserMessageMenuId == msg.id,
+                                                            onDismissRequest = { activeUserMessageMenuId = null },
+                                                            containerColor = Color(0xEE10172A),
+                                                            border = BorderStroke(1.dp, VoxWhite.copy(alpha = 0.20f)),
+                                                            shape = RoundedCornerShape(24.dp)
+                                                        ) {
+                                                            DropdownMenuItem(
+                                                                text = {
+                                                                    Text(
+                                                                        text = strings.editAction,
+                                                                        color = VoxWhite,
+                                                                        fontFamily = VoxSansFamily,
+                                                                        fontWeight = FontWeight.Medium
+                                                                    )
+                                                                },
+                                                                onClick = {
+                                                                    activeUserMessageMenuId = null
+                                                                    viewModel.startEditingMessage(msg)
+                                                                },
+                                                                modifier = Modifier.testTag("edit_message_action")
+                                                            )
+                                                            DropdownMenuItem(
+                                                                text = {
+                                                                    Text(
+                                                                        text = strings.copyAction,
+                                                                        color = VoxWhite,
+                                                                        fontFamily = VoxSansFamily,
+                                                                        fontWeight = FontWeight.Medium
+                                                                    )
+                                                                },
+                                                                onClick = {
+                                                                    activeUserMessageMenuId = null
+                                                                    clipboard.setText(AnnotatedString(msg.content))
+                                                                },
+                                                                modifier = Modifier.testTag("copy_message_action")
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }

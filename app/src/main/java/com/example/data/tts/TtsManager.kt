@@ -20,7 +20,8 @@ import java.util.concurrent.ConcurrentLinkedQueue
 data class TtsQueueRequest(
     val itemId: String,
     val text: String,
-    val preferredLanguageCode: String? = null // "ru" or "en", or null to auto-detect
+    val preferredLanguageCode: String? = null,
+    val modelOverride: VoiceModelId? = null
 )
 
 data class TtsUiState(
@@ -56,15 +57,25 @@ class TtsManager(
         }
     }
 
-    fun speakImmediate(itemId: String, text: String, preferredLanguageCode: String? = null) {
+    fun speakImmediate(
+        itemId: String,
+        text: String,
+        preferredLanguageCode: String? = null,
+        modelOverride: VoiceModelId? = null
+    ) {
         stop()
-        enqueue(itemId, text, preferredLanguageCode)
+        enqueue(itemId, text, preferredLanguageCode, modelOverride)
     }
 
-    fun enqueue(itemId: String, text: String, preferredLanguageCode: String? = null) {
+    fun enqueue(
+        itemId: String,
+        text: String,
+        preferredLanguageCode: String? = null,
+        modelOverride: VoiceModelId? = null
+    ) {
         val clean = sanitizeForSpeech(text)
         if (clean.isBlank()) return
-        queue.add(TtsQueueRequest(itemId, clean, preferredLanguageCode))
+        queue.add(TtsQueueRequest(itemId, clean, preferredLanguageCode, modelOverride))
         if (workerJob?.isActive != true) {
             startQueueWorker()
         }
@@ -100,8 +111,22 @@ class TtsManager(
         workerJob = scope.launch {
             while (true) {
                 val next = queue.poll() ?: break
-                val snap = settingsStore.settingsFlow.first()
-                val targetModel = resolveModel(next.text, next.preferredLanguageCode, snap.voiceSelectionMode)
+                val snap = try {
+                    settingsStore.settingsFlow.first()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _uiState.update {
+                        it.copy(
+                            activeItemId = null,
+                            isSynthesizing = false,
+                            lastError = e.message ?: "Unable to load voice settings."
+                        )
+                    }
+                    break
+                }
+                val targetModel = next.modelOverride
+                    ?: resolveModel(next.text, next.preferredLanguageCode, snap.voiceSelectionMode)
 
                 _uiState.update {
                     it.copy(
@@ -112,11 +137,17 @@ class TtsManager(
                     )
                 }
 
-                val result = piperTtsEngine.synthesize(
-                    modelId = targetModel,
-                    text = next.text,
-                    speed = snap.speechSpeed
-                )
+                val result = try {
+                    piperTtsEngine.synthesize(
+                        modelId = targetModel,
+                        text = next.text,
+                        speed = snap.speechSpeed
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Result.failure(e)
+                }
 
                 _uiState.update { it.copy(isSynthesizing = false) }
 
@@ -136,7 +167,13 @@ class TtsManager(
                         }
                     },
                     onFailure = { err ->
-                        val isMissing = voiceModelRepository.getVerifiedPathsOrNull(targetModel) == null
+                        val isMissing = try {
+                            voiceModelRepository.getVerifiedPathsOrNull(targetModel) == null
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            false
+                        }
                         _uiState.update {
                             it.copy(
                                 lastError = err.message ?: "Offline speech synthesis failed",

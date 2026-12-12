@@ -33,6 +33,9 @@ enum class AppLanguage(val code: String, val nativeLabel: String) {
     ENGLISH("en", "English")
 }
 
+const val DEFAULT_ASSISTANT_SYSTEM_PROMPT =
+    "You are Kara, an intelligent bilingual (Russian/English) language, translation, and general knowledge assistant. Respond clearly and helpfully in Markdown."
+
 data class VoxSettingsSnapshot(
     val activeProviderId: String = OpenRouterProvider.PROVIDER_ID,
     val activeModelsByProvider: Map<String, String> = emptyMap(),
@@ -48,7 +51,8 @@ data class VoxSettingsSnapshot(
     val autoSpeakTranslator: Boolean = true,
     val voiceSelectionMode: VoiceSelectionMode = VoiceSelectionMode.AUTO,
     val speechSpeed: Float = 1.0f,
-    val appLanguage: AppLanguage = AppLanguage.RUSSIAN
+    val appLanguage: AppLanguage = AppLanguage.RUSSIAN,
+    val assistantSystemPrompt: String = DEFAULT_ASSISTANT_SYSTEM_PROMPT
 ) {
     fun activeModelFor(providerId: String): String = activeModelsByProvider[providerId].orEmpty()
 
@@ -99,12 +103,17 @@ class AppSettingsStore(private val context: Context) {
             autoSpeakTranslator = prefs[KEY_AUTO_SPEAK_TRANSLATOR] ?: true,
             voiceSelectionMode = voiceMode,
             speechSpeed = prefs[KEY_SPEECH_SPEED] ?: 1.0f,
-            appLanguage = appLang
+            appLanguage = appLang,
+            assistantSystemPrompt = prefs[KEY_ASSISTANT_SYSTEM_PROMPT] ?: DEFAULT_ASSISTANT_SYSTEM_PROMPT
         )
     }
 
     suspend fun setAppLanguage(language: AppLanguage) {
         dataStore.edit { it[KEY_APP_LANGUAGE] = language.name }
+    }
+
+    suspend fun setAssistantSystemPrompt(prompt: String) {
+        dataStore.edit { it[KEY_ASSISTANT_SYSTEM_PROMPT] = prompt }
     }
 
     suspend fun setActiveProvider(providerId: String) {
@@ -189,5 +198,6 @@ class AppSettingsStore(private val context: Context) {
         private val KEY_VOICE_SELECTION_MODE = stringPreferencesKey("tts_voice_selection_mode")
         private val KEY_SPEECH_SPEED = floatPreferencesKey("tts_speech_speed")
         private val KEY_APP_LANGUAGE = stringPreferencesKey("app_language")
+        private val KEY_ASSISTANT_SYSTEM_PROMPT = stringPreferencesKey("assistant_system_prompt")
     }
 }

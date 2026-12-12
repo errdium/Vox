@@ -80,6 +80,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.AppLanguage
+import com.example.data.local.DEFAULT_ASSISTANT_SYSTEM_PROMPT
 import com.example.data.local.TranslationBackendMode
 import com.example.data.local.VoiceSelectionMode
 import com.example.data.tts.VoiceModelId
@@ -352,6 +353,74 @@ fun SettingsScreen(
 
     @OptIn(ExperimentalLayoutApi::class)
     fun LazyListScope.addSecondarySettingsColumnItems() {
+        item(key = "assistant_system_prompt_section") {
+            var promptDraft by remember { mutableStateOf(settings.assistantSystemPrompt) }
+            var isEditingPrompt by remember { mutableStateOf(false) }
+            LaunchedEffect(settings.assistantSystemPrompt) {
+                if (!isEditingPrompt) promptDraft = settings.assistantSystemPrompt
+            }
+            SectionTitle(strings.assistantPromptSection)
+            LiquidGlassCard(
+                shape = RoundedCornerShape(30.dp),
+                tint = VoxDarkGray,
+                tintAlpha = 0.78f,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = strings.assistantPromptHint,
+                        color = VoxTextSecondary,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = VoxSansFamily)
+                    )
+                    OutlinedTextField(
+                        value = promptDraft,
+                        onValueChange = {
+                            promptDraft = it
+                            isEditingPrompt = true
+                        },
+                        label = { Text(strings.assistantPromptLabel, fontFamily = VoxSansFamily) },
+                        minLines = 4,
+                        maxLines = 10,
+                        shape = RoundedCornerShape(20.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = VoxBlueAccent,
+                            unfocusedBorderColor = VoxDivider,
+                            focusedTextColor = VoxWhite,
+                            unfocusedTextColor = VoxWhite
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("assistant_system_prompt_input")
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(
+                            onClick = {
+                                promptDraft = DEFAULT_ASSISTANT_SYSTEM_PROMPT
+                                isEditingPrompt = true
+                            }
+                        ) {
+                            Text(strings.resetPromptBtn, color = VoxTextSecondary, fontFamily = VoxSansFamily)
+                        }
+                        TextButton(
+                            onClick = {
+                                viewModel.updateAssistantSystemPrompt(promptDraft)
+                                isEditingPrompt = false
+                            },
+                            modifier = Modifier.testTag("save_assistant_system_prompt")
+                        ) {
+                            Text(strings.saveBtn, color = VoxBlueAccentBright, fontFamily = VoxSansFamily)
+                        }
+                    }
+                }
+            }
+        }
+
         // 3. AI PARAMETERS
         item(key = "ai_parameters_section") {
             val caps = activeProvider?.capabilities

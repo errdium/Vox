@@ -18,6 +18,9 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.AppLanguage
 import com.example.data.local.AppSettingsStore
+import com.example.data.local.ChatMessageEntity
+import com.example.data.local.ConversationEntity
+import com.example.data.local.DEFAULT_ASSISTANT_SYSTEM_PROMPT
 import com.example.data.local.VoiceSelectionMode
 import com.example.data.providers.OpenAiProtocolHelpers
 import com.example.data.providers.OpenAiProtocolHelpers.applyHeaders
@@ -41,6 +44,7 @@ import com.example.ui.translator.ModeSelectionScreen
 import com.example.ui.translator.TranslatorMode
 import com.example.ui.translator.TranslatorViewModel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.junit.Assert.assertEquals
@@ -52,6 +56,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
+import java.util.UUID
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w411dp-h915dp")
@@ -102,6 +107,54 @@ class VoxRobolectricTest {
         assertEquals(false, verifiedEn)
         assertEquals(VoiceModelStatus.NOT_DOWNLOADED, repo.modelsState.value[VoiceModelId.RU_IRINA]?.status)
         assertNull(repo.getVerifiedPathsOrNull(VoiceModelId.RU_IRINA))
+    }
+
+    @Test
+    fun `AppSettingsStore persists a custom assistant system prompt`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val settingsStore = AppSettingsStore(context)
+        val customPrompt = "Answer as a concise language tutor."
+
+        try {
+            settingsStore.setAssistantSystemPrompt(customPrompt)
+            assertEquals(customPrompt, settingsStore.settingsFlow.first().assistantSystemPrompt)
+        } finally {
+            settingsStore.setAssistantSystemPrompt(DEFAULT_ASSISTANT_SYSTEM_PROMPT)
+        }
+    }
+
+    @Test
+    fun `ConversationDao returns the just inserted message for generation history`() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<VoxApplication>()
+        val dao = app.container.database.conversationDao()
+        val conversationId = UUID.randomUUID().toString()
+        val userMessage = ChatMessageEntity(
+            id = UUID.randomUUID().toString(),
+            conversationId = conversationId,
+            role = AIRole.USER.name,
+            content = "What did I just ask?",
+            modelId = null,
+            providerId = null,
+            createdAt = System.currentTimeMillis()
+        )
+
+        try {
+            dao.upsertConversation(
+                ConversationEntity(
+                    id = conversationId,
+                    title = userMessage.content,
+                    updatedAt = userMessage.createdAt
+                )
+            )
+            dao.upsertMessage(userMessage)
+            assertEquals(
+                userMessage.content,
+                dao.getMessagesForConversation(conversationId).single().content
+            )
+        } finally {
+            dao.deleteMessagesForConversation(conversationId)
+            dao.deleteConversation(conversationId)
+        }
     }
 
     @Test

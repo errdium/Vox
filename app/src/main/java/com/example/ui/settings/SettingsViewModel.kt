@@ -214,6 +214,12 @@ class SettingsViewModel(
         }
     }
 
+    fun updateAssistantSystemPrompt(prompt: String) {
+        viewModelScope.launch {
+            settingsStore.setAssistantSystemPrompt(prompt)
+        }
+    }
+
     fun updateTranslationSettings(
         backendMode: TranslationBackendMode,
         useSeparateAiProvider: Boolean,
@@ -372,7 +378,12 @@ class SettingsViewModel(
         } else {
             "Hello! Offline neural speech synthesis with Piper is ready."
         }
-        ttsManager.speakImmediate("test_${spec.id}", sample, spec.languageCode)
+        ttsManager.speakImmediate(
+            itemId = "test_${spec.id}",
+            text = sample,
+            preferredLanguageCode = spec.languageCode,
+            modelOverride = spec
+        )
     }
 
     fun updateTtsSettings(

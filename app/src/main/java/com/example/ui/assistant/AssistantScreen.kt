@@ -53,6 +53,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -89,12 +90,14 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -163,6 +166,7 @@ fun AssistantScreen(
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
+    var hasPermanentSidebar by remember { mutableStateOf(false) }
     val strings = LocalAppStrings.current
 
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -174,6 +178,9 @@ fun AssistantScreen(
 
     LaunchedEffect(Unit) {
         viewModel.onScreenEntered()
+    }
+    LaunchedEffect(hasPermanentSidebar) {
+        if (hasPermanentSidebar) drawerState.close()
     }
 
     var showModelMenu by remember { mutableStateOf(false) }
@@ -194,12 +201,33 @@ fun AssistantScreen(
         ?: (activeProvider?.config?.displayName ?: strings.selectModel)
 
     val listState = rememberLazyListState()
-    LaunchedEffect(messages.size, state.streamingDraft.length) {
-        if (messages.isNotEmpty() || state.streamingDraft.isNotEmpty()) {
-            val targetIdx = (messages.size + if (state.streamingDraft.isNotEmpty()) 1 else 0) - 1
-            if (targetIdx >= 0) {
-                listState.animateScrollToItem(targetIdx)
-            }
+    var followLatest by remember(state.activeConversationId) { mutableStateOf(true) }
+    var autoScrolling by remember { mutableStateOf(false) }
+    val streamAlreadyPersisted = state.streamingDraft.isNotBlank() &&
+        messages.any { it.role == AIRole.ASSISTANT.name && it.content == state.streamingDraft }
+    val showStreamingItem = (state.streamingDraft.isNotBlank() && !streamAlreadyPersisted) ||
+        (state.isGenerating && state.streamingDraft.isBlank())
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            val layout = listState.layoutInfo
+            val lastVisible = layout.visibleItemsInfo.lastOrNull()
+            val isAtBottom = layout.totalItemsCount == 0 ||
+                (lastVisible?.index == layout.totalItemsCount - 1 &&
+                    lastVisible.offset + lastVisible.size <= layout.viewportEndOffset + 48)
+            listState.isScrollInProgress to isAtBottom
+        }.collect { (scrolling, isAtBottom) ->
+            if (scrolling && !autoScrolling) {
+                followLatest = isAtBottom
+        }
+        }
+    }
+    LaunchedEffect(state.activeConversationId, messages.size, state.streamingDraft.length, state.isGenerating) {
+        if (!followLatest || listState.isScrollInProgress) return@LaunchedEffect
+        val itemCount = messages.size + if (showStreamingItem) 1 else 0
+        if (itemCount > 0) {
+            autoScrolling = true
+            listState.scrollToItem(itemCount - 1)
+            autoScrolling = false
         }
     }
 
@@ -394,6 +422,7 @@ fun AssistantScreen(
     }
 
     ModalNavigationDrawer(
+        gesturesEnabled = !hasPermanentSidebar,
         drawerState = drawerState,
         drawerContent = {
             ModalDrawerSheet(
@@ -429,6 +458,7 @@ fun AssistantScreen(
                         .safeDrawingPadding()
                 ) { metrics ->
                     val showPermanentSidebar = metrics.usePermanentSidebar
+                    SideEffect { hasPermanentSidebar = showPermanentSidebar }
                     Row(modifier = Modifier.fillMaxSize()) {
                         if (showPermanentSidebar) {
                             LiquidGlassCard(
@@ -621,12 +651,13 @@ fun AssistantScreen(
                                 }
                             }
                         } else {
-                            LazyColumn(
-                                state = listState,
-                                modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(top = 8.dp, bottom = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(16.dp)
-                            ) {
+                            SelectionContainer {
+                                LazyColumn(
+                                    state = listState,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(top = 8.dp, bottom = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                                ) {
                                 items(messages, key = { it.id }) { msg ->
                                     val isUser = msg.role == AIRole.USER.name
                                     val isLastAssistant = !isUser && messages.lastOrNull { it.role == AIRole.ASSISTANT.name }?.id == msg.id
@@ -840,7 +871,7 @@ fun AssistantScreen(
                                     }
                                 }
 
-                                if (state.streamingDraft.isNotBlank() || state.isGenerating) {
+                                if (showStreamingItem) {
                                     item(key = "streaming_draft") {
                                         // NO background box for streaming AI response + smooth out-of-darkness reveal
                                         Column(

@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.ClickableText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material3.HorizontalDivider
@@ -33,11 +32,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -50,8 +46,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -59,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.testTag
@@ -68,7 +68,6 @@ import com.example.ui.theme.VoxDivider
 import com.example.ui.theme.VoxSansFamily
 import com.example.ui.theme.VoxTextSecondary
 import com.example.ui.theme.VoxWhite
-import kotlinx.coroutines.delay
 import org.commonmark.Extension
 import org.commonmark.ext.autolink.AutolinkExtension
 import org.commonmark.ext.gfm.strikethrough.Strikethrough
@@ -112,8 +111,7 @@ private val markdownExtensions: List<Extension> = listOf(
 )
 
 /**
- * Smoothly reveals streaming AI text out of darkness with character-by-character pacing
- * and a soft luminous fade along the emerging bottom edge.
+ * Keeps streamed Markdown visible while softly fading its newest lines into view.
  */
 @Composable
 fun StreamingMarkdownText(
@@ -122,34 +120,6 @@ fun StreamingMarkdownText(
     color: Color = VoxWhite,
     modifier: Modifier = Modifier
 ) {
-    var visibleCount by remember { mutableIntStateOf(if (isStreaming) 0 else markdown.length) }
-
-    LaunchedEffect(markdown, isStreaming) {
-        if (!isStreaming) {
-            visibleCount = markdown.length
-            return@LaunchedEffect
-        }
-        if (markdown.length < visibleCount) {
-            visibleCount = markdown.length
-        }
-        while (visibleCount < markdown.length) {
-            val remaining = markdown.length - visibleCount
-            val step = when {
-                remaining > 90 -> 6
-                remaining > 40 -> 4
-                remaining > 15 -> 2
-                else -> 1
-            }
-            visibleCount = (visibleCount + step).coerceAtMost(markdown.length)
-            delay(16L)
-        }
-    }
-
-    val displayedText = remember(markdown, visibleCount, isStreaming) {
-        if (!isStreaming || visibleCount >= markdown.length) markdown
-        else markdown.substring(0, visibleCount.coerceIn(0, markdown.length))
-    }
-
     val edgeFadeStrength by animateFloatAsState(
         targetValue = if (isStreaming) 1f else 0f,
         animationSpec = tween(durationMillis = 360),
@@ -157,7 +127,7 @@ fun StreamingMarkdownText(
     )
 
     MarkdownText(
-        markdown = displayedText,
+        markdown = markdown,
         color = color,
         modifier = modifier
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
@@ -312,26 +282,56 @@ private fun MarkdownInlineContent(node: Node, style: TextStyle, color: Color) {
 }
 
 @Composable
+@OptIn(ExperimentalTextApi::class)
 private fun MarkdownAnnotatedText(
     text: AnnotatedString,
     style: TextStyle,
     color: Color,
     uriHandler: androidx.compose.ui.platform.UriHandler = LocalUriHandler.current
 ) {
-    ClickableText(
-        text = text,
-        style = style.copy(color = color),
-        onClick = { offset ->
-            text.getStringAnnotations(LINK_ANNOTATION, offset, offset)
-                .firstOrNull()
-                ?.item
-                ?.let { destination ->
-                    val scheme = Uri.parse(destination).scheme?.lowercase()
-                    if (scheme in setOf("http", "https", "mailto", "tel")) {
-                        uriHandler.openUri(destination)
+    val linkedText = remember(text, color, uriHandler) {
+        buildAnnotatedString {
+            var cursor = 0
+            text.getStringAnnotations(LINK_ANNOTATION, 0, text.length)
+                .sortedBy { it.start }
+                .forEach { annotation ->
+                    if (annotation.start > cursor) {
+                        append(text.subSequence(cursor, annotation.start))
                     }
+                    val destination = annotation.item
+                    val scheme = Uri.parse(destination).scheme?.lowercase()
+                    val link = if (scheme in setOf("http", "https", "mailto", "tel")) {
+                        LinkAnnotation.Url(
+                            url = destination,
+                            styles = TextLinkStyles(
+                                style = SpanStyle(
+                                    color = VoxBlueAccentBright,
+                                    textDecoration = TextDecoration.Underline
+                                )
+                            ),
+                            linkInteractionListener = { uriHandler.openUri(destination) }
+                        )
+                    } else {
+                        null
+                    }
+                    if (link != null) {
+                        withLink(link) {
+                            append(text.subSequence(annotation.start, annotation.end))
+                        }
+                    } else {
+                        append(text.subSequence(annotation.start, annotation.end))
+                    }
+                    cursor = annotation.end
                 }
+            if (cursor < text.length) {
+                append(text.subSequence(cursor, text.length))
+            }
         }
+    }
+
+    Text(
+        text = linkedText,
+        style = style.copy(color = color)
     )
 }
 

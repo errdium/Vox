@@ -61,6 +61,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.testTag
 import coil.compose.AsyncImage
 import com.example.ui.theme.VoxBlueAccentBright
 import com.example.ui.theme.VoxDivider
@@ -432,6 +433,14 @@ private fun MarkdownList(node: ListBlock, color: Color) {
             ) {
                 Text(
                     text = marker,
+                    modifier = if (taskMarker != null) {
+                        Modifier.testTag(
+                            if (taskMarker.isChecked) "markdown_task_checked"
+                            else "markdown_task_unchecked"
+                        )
+                    } else {
+                        Modifier
+                    },
                     color = if (taskMarker != null) VoxBlueAccentBright else color,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = VoxSansFamily

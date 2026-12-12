@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
 import com.example.ui.assistant.MarkdownText
 import com.example.ui.theme.VoxTheme
 import org.junit.Rule
@@ -77,8 +78,8 @@ class MarkdownRendererTest {
         composeTestRule.onNodeWithText("completed").assertIsDisplayed()
         composeTestRule.onNodeWithText("pending").assertIsDisplayed()
         composeTestRule.onNodeWithText("nested item").assertIsDisplayed()
-        composeTestRule.onNodeWithText("☑").assertIsDisplayed()
-        composeTestRule.onNodeWithText("☐").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("markdown_task_checked").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("markdown_task_unchecked").assertIsDisplayed()
         composeTestRule.onNodeWithText("kotlin").assertIsDisplayed()
         composeTestRule.onNodeWithText("val answer = 42").assertIsDisplayed()
     }

@@ -52,15 +52,19 @@ class AudioPlayer(context: Context) {
         isPaused.set(false)
         isStopped.set(false)
 
-        if (!requestAudioFocus()) {
-            return@withContext
+        if (sampleRate !in 8_000..96_000) {
+            throw IllegalArgumentException("Unsupported audio sample rate: $sampleRate Hz.")
         }
 
         val minBuf = AudioTrack.getMinBufferSize(
             sampleRate,
             AudioFormat.CHANNEL_OUT_MONO,
             AudioFormat.ENCODING_PCM_FLOAT
-        ).coerceAtLeast(sampleRate / 5 * 4)
+        )
+        if (minBuf <= 0) {
+            throw IllegalArgumentException("Unsupported audio sample rate: $sampleRate Hz.")
+        }
+        if (!requestAudioFocus()) throw IllegalStateException("Audio focus could not be acquired.")
 
         val attributes = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -73,16 +77,20 @@ class AudioPlayer(context: Context) {
             .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
             .build()
 
-        val track = AudioTrack.Builder()
-            .setAudioAttributes(attributes)
-            .setAudioFormat(format)
-            .setBufferSizeInBytes(minBuf)
-            .setTransferMode(AudioTrack.MODE_STREAM)
-            .build()
-
-        activeTrack = track
+        var track: AudioTrack? = null
         try {
-            track.play()
+            val createdTrack = AudioTrack.Builder()
+                .setAudioAttributes(attributes)
+                .setAudioFormat(format)
+                .setBufferSizeInBytes(minBuf.coerceAtLeast(sampleRate / 5 * 4))
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build()
+            track = createdTrack
+            if (createdTrack.state != AudioTrack.STATE_INITIALIZED) {
+                throw IllegalStateException("AudioTrack could not be initialized.")
+            }
+            activeTrack = createdTrack
+            createdTrack.play()
             _playbackState.value = AudioPlaybackState.PLAYING
 
             val chunkSize = 2048
@@ -95,17 +103,19 @@ class AudioPlayer(context: Context) {
                 }
                 _playbackState.value = AudioPlaybackState.PLAYING
                 val toWrite = minOf(chunkSize, samples.size - offset)
-                val written = track.write(samples, offset, toWrite, AudioTrack.WRITE_BLOCKING)
-                if (written < 0) break
+                val written = createdTrack.write(samples, offset, toWrite, AudioTrack.WRITE_BLOCKING)
+                if (written < 0) {
+                    throw IllegalStateException("AudioTrack write failed with code $written.")
+                }
                 offset += written
             }
             if (!isStopped.get()) {
-                runCatching { track.stop() }
+                runCatching { createdTrack.stop() }
             }
         } catch (ce: CancellationException) {
             throw ce
         } finally {
-            runCatching { track.release() }
+            track?.let { runCatching { it.release() } }
             if (activeTrack === track) {
                 activeTrack = null
             }

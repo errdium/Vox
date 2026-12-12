@@ -176,7 +176,7 @@ class VoxRobolectricTest {
     }
 
     @Test
-    fun `RealtimeTranslationScreen switches Pause icon to Mic and turns off microphone when tapped`() {
+    fun `RealtimeTranslationScreen shows inactive mic state and Speak opens mode selection`() {
         val app = ApplicationProvider.getApplicationContext<VoxApplication>()
         val c = app.container
         val vm = TranslatorViewModel(
@@ -186,13 +186,14 @@ class VoxRobolectricTest {
             settingsStore = c.settingsStore,
             voiceModelRepository = c.voiceModelRepository
         )
+        var returnedToModeSelection = false
 
         composeTestRule.setContent {
             VoxTheme {
                 com.example.ui.translator.RealtimeTranslationScreen(
                     viewModel = vm,
                     initialTextOnly = false,
-                    onBack = {},
+                    onBack = { returnedToModeSelection = true },
                     onOpenResultsExpanded = {},
                     onOpenSettings = {}
                 )
@@ -200,14 +201,13 @@ class VoxRobolectricTest {
         }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithText("Могу переводить").assertIsDisplayed()
-        composeTestRule.onNodeWithContentDescription("Отключить микрофон (пауза)").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("pause_resume_button").performClick()
-        composeTestRule.waitForIdle()
-
         composeTestRule.onNodeWithText("Микрофон выключен").assertIsDisplayed()
         composeTestRule.onNodeWithContentDescription("Включить микрофон").assertIsDisplayed()
-        assertEquals(true, vm.uiState.value.isPaused)
+        composeTestRule.onNodeWithTag("speak_action_button").performClick()
+        composeTestRule.waitForIdle()
+
+        assertTrue(returnedToModeSelection)
+        assertEquals(false, vm.uiState.value.isListening)
     }
 
     @Test

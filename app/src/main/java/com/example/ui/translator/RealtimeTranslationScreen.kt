@@ -171,7 +171,7 @@ fun RealtimeTranslationScreen(
         }
     }
 
-    val isMicOff = state.isPaused || ttsState.playbackState == AudioPlaybackState.PAUSED
+    val isMicOff = !state.isListening || ttsState.playbackState == AudioPlaybackState.PAUSED
     val isAudioActive = state.isListening ||
         ttsState.playbackState == AudioPlaybackState.PLAYING ||
         ttsState.isSynthesizing
@@ -187,14 +187,11 @@ fun RealtimeTranslationScreen(
     }
 
     val onPauseResumeClick: () -> Unit = {
-        if (isMicOff) {
-            if (ttsState.playbackState == AudioPlaybackState.PAUSED) {
-                viewModel.togglePauseOrResume()
-            } else {
-                triggerMicListening()
-            }
-        } else {
-            viewModel.pauseOrMuteMic()
+        when {
+            ttsState.playbackState == AudioPlaybackState.PAUSED -> viewModel.togglePauseOrResume()
+            ttsState.playbackState == AudioPlaybackState.PLAYING || state.isListening ->
+                viewModel.pauseOrMuteMic()
+            else -> triggerMicListening()
         }
     }
 
@@ -364,7 +361,7 @@ fun RealtimeTranslationScreen(
                                         isPaused = isMicOff,
                                         textOnlyMode = state.selectedMode == TranslatorMode.TEXT_ONLY,
                                         standaloneCard = true,
-                                        onSpeakClick = { triggerMicListening() },
+                                        onSpeakClick = onBack,
                                         onToggleKeyboard = { viewModel.toggleTextInputBar() },
                                         onPauseResumeClick = onPauseResumeClick
                                     )
@@ -415,7 +412,7 @@ fun RealtimeTranslationScreen(
                                 isPaused = isMicOff,
                                 textOnlyMode = state.selectedMode == TranslatorMode.TEXT_ONLY,
                                 standaloneCard = false,
-                                onSpeakClick = { triggerMicListening() },
+                                onSpeakClick = onBack,
                                 onToggleKeyboard = { viewModel.toggleTextInputBar() },
                                 onPauseResumeClick = onPauseResumeClick
                             )

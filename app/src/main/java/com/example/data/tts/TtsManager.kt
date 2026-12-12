@@ -4,6 +4,7 @@ import com.example.data.audio.AudioPlaybackState
 import com.example.data.audio.AudioPlayer
 import com.example.data.local.AppSettingsStore
 import com.example.data.local.VoiceSelectionMode
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -121,7 +122,18 @@ class TtsManager(
 
                 result.fold(
                     onSuccess = { audio ->
-                        audioPlayer.play(audio.samples, audio.sampleRate)
+                        try {
+                            audioPlayer.play(audio.samples, audio.sampleRate)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            _uiState.update {
+                                it.copy(
+                                    playbackState = AudioPlaybackState.IDLE,
+                                    lastError = e.message ?: "Audio playback failed"
+                                )
+                            }
+                        }
                     },
                     onFailure = { err ->
                         val isMissing = voiceModelRepository.getVerifiedPathsOrNull(targetModel) == null

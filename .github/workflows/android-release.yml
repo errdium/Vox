@@ -75,6 +75,18 @@ jobs:
           if [ -f debug.keystore.base64 ] && [ ! -f debug.keystore ]; then
             base64 -d debug.keystore.base64 > debug.keystore
           fi
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair \
+              -v \
+              -keystore debug.keystore \
+              -alias androiddebugkey \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass android \
+              -keypass android \
+              -dname "CN=Android Debug, OU=Android, O=Android, L=Unknown, S=Unknown, C=US"
+          fi
 
       - name: Prepare Android release signing keystore
         shell: bash
@@ -119,6 +131,15 @@ jobs:
       - name: Build Debug APK (PR check)
         if: github.event_name == 'pull_request'
         run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Upload Debug APK (PR check)
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: kara-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Collect build artifacts
         if: github.event_name != 'pull_request'

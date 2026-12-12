@@ -743,14 +743,6 @@ fun AssistantScreen(
                                                                     fontWeight = FontWeight.Medium
                                                                 )
                                                             },
-                                                            leadingIcon = {
-                                                                Icon(
-                                                                    imageVector = Icons.Outlined.Edit,
-                                                                    contentDescription = null,
-                                                                    tint = VoxBlueAccentBright,
-                                                                    modifier = Modifier.size(18.dp)
-                                                                )
-                                                            },
                                                             onClick = {
                                                                 activeUserMessageMenuId = null
                                                                 viewModel.startEditingMessage(msg)
@@ -764,14 +756,6 @@ fun AssistantScreen(
                                                                     color = VoxWhite,
                                                                     fontFamily = VoxSansFamily,
                                                                     fontWeight = FontWeight.Medium
-                                                                )
-                                                            },
-                                                            leadingIcon = {
-                                                                Icon(
-                                                                    imageVector = Icons.Rounded.ContentCopy,
-                                                                    contentDescription = null,
-                                                                    tint = VoxTextSecondary,
-                                                                    modifier = Modifier.size(18.dp)
                                                                 )
                                                             },
                                                             onClick = {

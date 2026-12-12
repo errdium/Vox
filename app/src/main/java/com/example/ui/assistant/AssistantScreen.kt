@@ -651,13 +651,12 @@ fun AssistantScreen(
                                 }
                             }
                         } else {
-                            SelectionContainer {
-                                LazyColumn(
-                                    state = listState,
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentPadding = PaddingValues(top = 8.dp, bottom = 10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                                ) {
+                            LazyColumn(
+                                state = listState,
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(top = 8.dp, bottom = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(16.dp)
+                            ) {
                                 items(messages, key = { it.id }) { msg ->
                                     val isUser = msg.role == AIRole.USER.name
                                     val isLastAssistant = !isUser && messages.lastOrNull { it.role == AIRole.ASSISTANT.name }?.id == msg.id
@@ -717,13 +716,15 @@ fun AssistantScreen(
                                                             .padding(horizontal = 18.dp, vertical = 13.dp)
                                                             .testTag("user_message_${msg.id}")
                                                     ) {
-                                                        Text(
-                                                            text = msg.content,
-                                                            style = MaterialTheme.typography.bodyLarge.copy(
-                                                                fontFamily = VoxSansFamily
-                                                            ),
-                                                            color = VoxWhite
-                                                        )
+                                                        SelectionContainer {
+                                                            Text(
+                                                                text = msg.content,
+                                                                style = MaterialTheme.typography.bodyLarge.copy(
+                                                                    fontFamily = VoxSansFamily
+                                                                ),
+                                                                color = VoxWhite
+                                                            )
+                                                        }
                                                     }
 
                                                     DropdownMenu(
@@ -788,10 +789,12 @@ fun AssistantScreen(
                                                     .padding(horizontal = 4.dp, vertical = 2.dp),
                                                 horizontalAlignment = Alignment.Start
                                             ) {
-                                                MarkdownText(
-                                                    markdown = msg.content,
-                                                    modifier = Modifier.fillMaxWidth()
-                                                )
+                                                SelectionContainer {
+                                                    MarkdownText(
+                                                        markdown = msg.content,
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    )
+                                                }
                                                 Spacer(modifier = Modifier.height(8.dp))
                                                 Row(
                                                     verticalAlignment = Alignment.CenterVertically,
@@ -908,7 +911,6 @@ fun AssistantScreen(
                                 item(key = "bottom_spacer") {
                                     Spacer(modifier = Modifier.height(6.dp))
                                 }
-                            }
                             }
                         }
                     }

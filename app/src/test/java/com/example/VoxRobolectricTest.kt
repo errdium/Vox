@@ -1,0 +1,353 @@
+package com.example
+
+import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.local.AppSettingsStore
+import com.example.data.local.VoiceSelectionMode
+import com.example.data.tts.VoiceModelId
+import com.example.data.tts.VoiceModelRepository
+import com.example.data.tts.VoiceModelStatus
+import com.example.ui.settings.ModelManagerScreen
+import com.example.ui.settings.SettingsViewModel
+import com.example.ui.theme.VoxTheme
+import com.example.ui.translator.ModeSelectionScreen
+import com.example.ui.translator.TranslatorMode
+import com.example.ui.translator.TranslatorViewModel
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], qualifiers = "w411dp-h915dp")
+class VoxRobolectricTest {
+
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    @Test
+    fun `TtsManager resolveModel detects Russian Cyrillic and English Latin and honors overrides`() {
+        val app = ApplicationProvider.getApplicationContext<VoxApplication>()
+        val ttsManager = app.container.ttsManager
+
+        assertEquals(
+            VoiceModelId.RU_IRINA,
+            ttsManager.resolveModel("Привет, как дела?", null, VoiceSelectionMode.AUTO)
+        )
+        assertEquals(
+            VoiceModelId.EN_LESSAC,
+            ttsManager.resolveModel("Hello, how are you?", null, VoiceSelectionMode.AUTO)
+        )
+        assertEquals(
+            VoiceModelId.RU_IRINA,
+            ttsManager.resolveModel("12345", "ru-RU", VoiceSelectionMode.AUTO)
+        )
+        assertEquals(
+            VoiceModelId.EN_LESSAC,
+            ttsManager.resolveModel("Привет", null, VoiceSelectionMode.ENGLISH_LESSAC)
+        )
+        assertEquals(
+            VoiceModelId.RU_IRINA,
+            ttsManager.resolveModel("Hello", null, VoiceSelectionMode.RUSSIAN_IRINA)
+        )
+    }
+
+    @Test
+    fun `VoiceModelRepository reports NOT_DOWNLOADED when files missing and refuses unverified models`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val ttsRoot = File(context.filesDir, "tts_models")
+        ttsRoot.deleteRecursively()
+
+        val settingsStore = AppSettingsStore(context)
+        val repo = VoiceModelRepository(context, settingsStore)
+
+        val verifiedRu = repo.verifySingleModel(VoiceModelId.RU_IRINA)
+        val verifiedEn = repo.verifySingleModel(VoiceModelId.EN_LESSAC)
+        assertEquals(false, verifiedRu)
+        assertEquals(false, verifiedEn)
+        assertEquals(VoiceModelStatus.NOT_DOWNLOADED, repo.modelsState.value[VoiceModelId.RU_IRINA]?.status)
+        assertNull(repo.getVerifiedPathsOrNull(VoiceModelId.RU_IRINA))
+    }
+
+    @Test
+    fun `ModeSelectionScreen renders screenshot elements, swaps languages, and selects mode`() {
+        val app = ApplicationProvider.getApplicationContext<VoxApplication>()
+        val c = app.container
+        val vm = TranslatorViewModel(
+            translationManager = c.translationManager,
+            ttsManager = c.ttsManager,
+            speechRecognizerHelper = c.speechRecognizerHelper,
+            settingsStore = c.settingsStore,
+            voiceModelRepository = c.voiceModelRepository
+        )
+
+        var startedMode: TranslatorMode? = null
+        composeTestRule.setContent {
+            VoxTheme {
+                ModeSelectionScreen(
+                    viewModel = vm,
+                    onStartMode = { startedMode = it },
+                    onClose = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Мгновенный перевод").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Говорите").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Разговор").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Только текст").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Начать").assertIsDisplayed()
+
+        // Swap RU <-> EN
+        composeTestRule.onNodeWithTag("swap_languages_button").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(com.example.data.translation.VoxLanguage.ENGLISH, vm.uiState.value.sourceLanguage)
+        assertEquals(com.example.data.translation.VoxLanguage.RUSSIAN, vm.uiState.value.targetLanguage)
+
+        // Select Text-Only mode and start
+        composeTestRule.onNodeWithTag("mode_text_only_card").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("start_translation_button").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(TranslatorMode.TEXT_ONLY, startedMode)
+    }
+
+    @Test
+    fun `ModelManagerScreen displays FETCH MODELS and ENTER MODEL ID MANUALLY controls`() {
+        val app = ApplicationProvider.getApplicationContext<VoxApplication>()
+        val c = app.container
+        val settingsVm = SettingsViewModel(
+            aiProviderManager = c.aiProviderManager,
+            settingsStore = c.settingsStore,
+            voiceModelRepository = c.voiceModelRepository,
+            ttsManager = c.ttsManager,
+            translationManager = c.translationManager
+        )
+
+        composeTestRule.setContent {
+            VoxTheme {
+                ModelManagerScreen(
+                    providerId = "openrouter",
+                    viewModel = settingsVm,
+                    onBack = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("fetch_models_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("enter_model_manually_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("model_search_input").assertIsDisplayed()
+    }
+
+    @Test
+    fun `RealtimeTranslationScreen switches Pause icon to Mic and turns off microphone when tapped`() {
+        val app = ApplicationProvider.getApplicationContext<VoxApplication>()
+        val c = app.container
+        val vm = TranslatorViewModel(
+            translationManager = c.translationManager,
+            ttsManager = c.ttsManager,
+            speechRecognizerHelper = c.speechRecognizerHelper,
+            settingsStore = c.settingsStore,
+            voiceModelRepository = c.voiceModelRepository
+        )
+
+        composeTestRule.setContent {
+            VoxTheme {
+                com.example.ui.translator.RealtimeTranslationScreen(
+                    viewModel = vm,
+                    initialTextOnly = false,
+                    onBack = {},
+                    onOpenResultsExpanded = {},
+                    onOpenSettings = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Могу переводить").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Отключить микрофон (пауза)").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("pause_resume_button").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Микрофон выключен").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Включить микрофон").assertIsDisplayed()
+        assertEquals(true, vm.uiState.value.isPaused)
+    }
+
+    @Test
+    fun `MainMenuScreen displays three large rounded buttons and triggers navigation`() {
+        var openedTranslate = false
+        var openedChat = false
+        var openedSettings = false
+
+        composeTestRule.setContent {
+            VoxTheme {
+                com.example.ui.home.MainMenuScreen(
+                    onOpenInstantTranslate = { openedTranslate = true },
+                    onOpenAiChat = { openedChat = true },
+                    onOpenSettings = { openedSettings = true }
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Мгновенный перевод").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Чат с ИИ").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Настройки").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("menu_instant_translate_button").performClick()
+        composeTestRule.onNodeWithTag("menu_ai_chat_button").performClick()
+        composeTestRule.onNodeWithTag("menu_settings_button").performClick()
+        composeTestRule.waitForIdle()
+
+        assertEquals(true, openedTranslate)
+        assertEquals(true, openedChat)
+        assertEquals(true, openedSettings)
+    }
+
+    @Test
+    fun `AssistantScreen displays rotating greeting, Send arrow, and long-press Edit Copy menu`() {
+        runBlocking {
+            val app = ApplicationProvider.getApplicationContext<VoxApplication>()
+            val c = app.container
+            val dao = c.database.conversationDao()
+            val convId = "test-conv-edit-copy"
+            dao.upsertConversation(
+                com.example.data.local.ConversationEntity(
+                    id = convId,
+                    title = "Тест",
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+
+            val vm = com.example.ui.assistant.AssistantViewModel(
+                aiProviderManager = c.aiProviderManager,
+                conversationDao = dao,
+                settingsStore = c.settingsStore,
+                ttsManager = c.ttsManager,
+                speechRecognizerHelper = c.speechRecognizerHelper
+            )
+            vm.newConversation()
+
+            composeTestRule.setContent {
+                VoxTheme {
+                    com.example.ui.assistant.AssistantScreen(
+                        viewModel = vm,
+                        onBack = {},
+                        onOpenSettings = {}
+                    )
+                }
+            }
+            composeTestRule.waitForIdle()
+
+            val initialGreeting = vm.uiState.value.greetingText
+            composeTestRule.onNodeWithTag("assistant_greeting_text").assertIsDisplayed()
+            composeTestRule.onNodeWithText(initialGreeting).assertIsDisplayed()
+            composeTestRule.onNodeWithText("Спросите VOX").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("assistant_menu_button").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("assistant_model_selector").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("assistant_new_chat_button").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("assistant_plus_button").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("assistant_mic_button").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("assistant_send_button").assertIsDisplayed()
+            composeTestRule.onNodeWithContentDescription("Отправить").assertIsDisplayed()
+
+            // New chat rotates greeting
+            composeTestRule.onNodeWithTag("assistant_new_chat_button").performClick()
+            composeTestRule.waitForIdle()
+            val nextGreeting = vm.uiState.value.greetingText
+            assertEquals(true, nextGreeting != initialGreeting)
+            composeTestRule.onNodeWithText(nextGreeting).assertIsDisplayed()
+
+            // Re-entry rotates greeting again
+            vm.onScreenEntered()
+            composeTestRule.waitForIdle()
+            val reentryGreeting = vm.uiState.value.greetingText
+            assertEquals(true, reentryGreeting != nextGreeting)
+
+            // Typing updates input while keeping Send arrow
+            composeTestRule.onNodeWithTag("assistant_prompt_input").performTextInput("Привет, VOX")
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithContentDescription("Отправить").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun `AssistantScreen shows Edit and Copy on user message long press and activates edit mode`() {
+        runBlocking {
+            val app = ApplicationProvider.getApplicationContext<VoxApplication>()
+            val c = app.container
+            val dao = c.database.conversationDao()
+            val convId = "test-conv-hold"
+            val userMsgId = "user-msg-hold-1"
+            dao.upsertConversation(
+                com.example.data.local.ConversationEntity(
+                    id = convId,
+                    title = "Hold test",
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+            dao.upsertMessage(
+                com.example.data.local.ChatMessageEntity(
+                    id = userMsgId,
+                    conversationId = convId,
+                    role = com.example.domain.ai.AIRole.USER.name,
+                    content = "Исходный текст сообщения",
+                    modelId = null,
+                    providerId = null,
+                    createdAt = System.currentTimeMillis()
+                )
+            )
+
+            val vm = com.example.ui.assistant.AssistantViewModel(
+                aiProviderManager = c.aiProviderManager,
+                conversationDao = dao,
+                settingsStore = c.settingsStore,
+                ttsManager = c.ttsManager,
+                speechRecognizerHelper = c.speechRecognizerHelper
+            )
+            vm.selectConversation(convId)
+
+            composeTestRule.setContent {
+                VoxTheme {
+                    com.example.ui.assistant.AssistantScreen(
+                        viewModel = vm,
+                        onBack = {},
+                        onOpenSettings = {}
+                    )
+                }
+            }
+            composeTestRule.waitForIdle()
+
+            composeTestRule.onNodeWithTag("user_message_$userMsgId").performTouchInput { longClick() }
+            composeTestRule.waitForIdle()
+
+            composeTestRule.onNodeWithText("Редактировать").assertIsDisplayed()
+            composeTestRule.onNodeWithText("Копировать").assertIsDisplayed()
+
+            composeTestRule.onNodeWithTag("edit_message_action").performClick()
+            composeTestRule.waitForIdle()
+
+            composeTestRule.onNodeWithText("Редактирование сообщения").assertIsDisplayed()
+            assertEquals("Исходный текст сообщения", vm.uiState.value.inputText)
+            assertEquals(userMsgId, vm.uiState.value.editingMessageId)
+        }
+    }
+}

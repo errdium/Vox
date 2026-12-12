@@ -1,0 +1,27 @@
+package com.example.ui.theme
+
+import androidx.compose.ui.graphics.Color
+
+val VoxNearBlack = Color(0xFF06070B)
+val VoxDeepBlack = Color(0xFF020306)
+val VoxDeepNavy = Color(0xFF091436)
+val VoxDeepRoyalBlue = Color(0xFF0D2059)
+val VoxDarkGray = Color(0xFF141720)
+val VoxDarkGrayElevated = Color(0xFF1E2230)
+val VoxBlueGrayCard = Color(0xFF2B3552)
+val VoxBlueGraySoft = Color(0xFF212940)
+val VoxBlueAccent = Color(0xFF1A56E8)
+val VoxBlueAccentBright = Color(0xFF3474FF)
+val VoxBlueAccentDark = Color(0xFF103AA8)
+val VoxWhite = Color(0xFFFFFFFF)
+val VoxTextSecondary = Color(0xFFB8C0D4)
+val VoxTextMuted = Color(0xFF838CA3)
+val VoxDivider = Color(0xFF283044)
+val VoxSuccess = Color(0xFF34C759)
+val VoxError = Color(0xFFFF5A5F)
+val VoxWarning = Color(0xFFFFB020)
+val VoxSlateIllustration = Color(0xFF2A344D)
+val VoxLangPillNavy = Color(0xFF151E35)
+val VoxDockSurface = Color(0xFF0E1322)
+val VoxRedPause = Color(0xFFDF3123)
+val VoxSendGray = Color(0xFF3A3D47)

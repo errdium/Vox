@@ -1,0 +1,21 @@
+<resources>
+    <string name="app_name">VOX</string>
+    <string name="instant_translation_title">Мгновенный перевод</string>
+    <string name="mode_speak">Говорите</string>
+    <string name="mode_conversation">Разговор</string>
+    <string name="mode_text_only">Только текст</string>
+    <string name="btn_start">Начать</string>
+    <string name="btn_skip">Пропустить</string>
+    <string name="btn_pause">Пауза</string>
+    <string name="btn_resume">Продолжить</string>
+    <string name="btn_stop">Стоп</string>
+    <string name="btn_expand">Развернуть</string>
+    <string name="lang_russian">Русский</string>
+    <string name="lang_english">English</string>
+    <string name="assistant_title">Ассистент</string>
+    <string name="settings_title">Настройки</string>
+    <string name="model_manager_title">Менеджер моделей</string>
+    <string name="fetch_models">FETCH MODELS</string>
+    <string name="enter_model_manually">ENTER MODEL ID MANUALLY</string>
+    <string name="voice_models_title">Голосовые модели (Piper TTS)</string>
+</resources>

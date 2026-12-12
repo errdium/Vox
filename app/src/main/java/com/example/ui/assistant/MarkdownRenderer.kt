@@ -508,12 +508,14 @@ private fun Node.children(): List<Node> = buildList {
 }
 
 private fun ListItem.findTaskMarker(): TaskListItemMarker? {
-    children().filterIsInstance<Paragraph>().forEach { paragraph ->
-        paragraph.children().filterIsInstance<TaskListItemMarker>().firstOrNull()?.let {
-            return it
+    fun findMarker(node: Node): TaskListItemMarker? {
+        if (node is TaskListItemMarker) return node
+        node.children().forEach { child ->
+            findMarker(child)?.let { return it }
         }
+        return null
     }
-    return null
+    return findMarker(this)
 }
 
 private fun safeRemoteImageUrl(destination: String): String? {

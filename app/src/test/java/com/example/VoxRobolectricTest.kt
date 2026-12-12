@@ -16,6 +16,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.local.AppLanguage
 import com.example.data.local.AppSettingsStore
 import com.example.data.local.VoiceSelectionMode
 import com.example.data.providers.OpenAiProtocolHelpers
@@ -190,18 +191,21 @@ class VoxRobolectricTest {
 
         composeTestRule.setContent {
             VoxTheme {
-                com.example.ui.translator.RealtimeTranslationScreen(
-                    viewModel = vm,
-                    initialTextOnly = false,
-                    onBack = { returnedToModeSelection = true },
-                    onOpenResultsExpanded = {},
-                    onOpenSettings = {}
-                )
+                CompositionLocalProvider(LocalAppStrings provides stringsFor(AppLanguage.RUSSIAN)) {
+                    com.example.ui.translator.RealtimeTranslationScreen(
+                        viewModel = vm,
+                        initialTextOnly = false,
+                        onBack = { returnedToModeSelection = true },
+                        onOpenResultsExpanded = {},
+                        onOpenSettings = {}
+                    )
+                }
             }
         }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithText("Микрофон выключен").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Могу переводить").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Микрофон выключен").assertDoesNotExist()
         composeTestRule.onNodeWithContentDescription("Включить микрофон").assertIsDisplayed()
         composeTestRule.onNodeWithTag("speak_action_button").performClick()
         composeTestRule.waitForIdle()

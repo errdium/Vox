@@ -747,7 +747,8 @@ fun AssistantScreen(
                                                                 Icon(
                                                                     imageVector = Icons.Outlined.Edit,
                                                                     contentDescription = null,
-                                                                    tint = VoxBlueAccentBright
+                                                                    tint = VoxBlueAccentBright,
+                                                                    modifier = Modifier.size(18.dp)
                                                                 )
                                                             },
                                                             onClick = {
@@ -769,7 +770,8 @@ fun AssistantScreen(
                                                                 Icon(
                                                                     imageVector = Icons.Rounded.ContentCopy,
                                                                     contentDescription = null,
-                                                                    tint = VoxTextSecondary
+                                                                    tint = VoxTextSecondary,
+                                                                    modifier = Modifier.size(18.dp)
                                                                 )
                                                             },
                                                             onClick = {

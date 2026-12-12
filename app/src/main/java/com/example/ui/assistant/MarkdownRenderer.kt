@@ -1,5 +1,6 @@
 package com.example.ui.assistant
 
+import android.net.Uri
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -10,12 +11,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.ClickableText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -34,26 +39,68 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.ContentScale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.example.ui.theme.VoxBlueAccentBright
+import com.example.ui.theme.VoxDivider
 import com.example.ui.theme.VoxSansFamily
 import com.example.ui.theme.VoxTextSecondary
 import com.example.ui.theme.VoxWhite
 import kotlinx.coroutines.delay
+import org.commonmark.Extension
+import org.commonmark.ext.autolink.AutolinkExtension
+import org.commonmark.ext.gfm.strikethrough.Strikethrough
+import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension
+import org.commonmark.ext.gfm.tables.TableBlock
+import org.commonmark.ext.gfm.tables.TableCell
+import org.commonmark.ext.gfm.tables.TableRow
+import org.commonmark.ext.gfm.tables.TablesExtension
+import org.commonmark.ext.task.list.items.TaskListItemMarker
+import org.commonmark.ext.task.list.items.TaskListItemsExtension
+import org.commonmark.node.BlockQuote
+import org.commonmark.node.BulletList
+import org.commonmark.node.Code
+import org.commonmark.node.CustomNode
+import org.commonmark.node.FencedCodeBlock
+import org.commonmark.node.HardLineBreak
+import org.commonmark.node.Heading
+import org.commonmark.node.HtmlBlock
+import org.commonmark.node.HtmlInline
+import org.commonmark.node.Image
+import org.commonmark.node.IndentedCodeBlock
+import org.commonmark.node.Link
+import org.commonmark.node.ListBlock
+import org.commonmark.node.ListItem
+import org.commonmark.node.Node
+import org.commonmark.node.OrderedList
+import org.commonmark.node.Paragraph
+import org.commonmark.node.SoftLineBreak
+import org.commonmark.node.StrongEmphasis
+import org.commonmark.node.Text as MarkdownNodeText
+import org.commonmark.node.ThematicBreak
+import org.commonmark.parser.Parser
 
-private sealed interface MarkdownBlock {
-    data class TextBlock(val text: String) : MarkdownBlock
-    data class CodeBlock(val language: String, val code: String) : MarkdownBlock
-}
+private const val LINK_ANNOTATION = "markdown-link"
+
+private val markdownExtensions: List<Extension> = listOf(
+    AutolinkExtension.create(),
+    StrikethroughExtension.create(),
+    TaskListItemsExtension.create(),
+    TablesExtension.create()
+)
 
 /**
  * Smoothly reveals streaming AI text out of darkness with character-by-character pacing
@@ -104,9 +151,7 @@ fun StreamingMarkdownText(
         markdown = displayedText,
         color = color,
         modifier = modifier
-            .graphicsLayer {
-                compositingStrategy = CompositingStrategy.Offscreen
-            }
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent {
                 drawContent()
                 if (edgeFadeStrength > 0.01f && size.height > 20f) {
@@ -130,120 +175,123 @@ fun MarkdownText(
     color: Color = VoxWhite,
     modifier: Modifier = Modifier
 ) {
-    val blocks = remember(markdown) { parseMarkdownBlocks(markdown) }
-    val clipboard = LocalClipboardManager.current
+    val document = remember(markdown) {
+        Parser.builder().extensions(markdownExtensions).build().parse(markdown)
+    }
 
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        blocks.forEach { block ->
-            when (block) {
-                is MarkdownBlock.CodeBlock -> {
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = Color(0x880B1020),
-                        border = BorderStroke(1.dp, VoxWhite.copy(alpha = 0.14f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = block.language.ifBlank { "code" },
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = VoxSansFamily),
-                                    color = VoxBlueAccentBright
-                                )
-                                IconButton(
-                                    onClick = { clipboard.setText(AnnotatedString(block.code)) },
-                                    modifier = Modifier.size(30.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.ContentCopy,
-                                        contentDescription = "Copy code",
-                                        tint = VoxTextSecondary,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = block.code,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontFamily = VoxSansFamily,
-                                    fontSize = 13.5.sp,
-                                    lineHeight = 20.sp
-                                ),
-                                color = VoxWhite,
-                                modifier = Modifier.horizontalScroll(rememberScrollState())
-                            )
-                        }
-                    }
-                }
+        document.children().forEach { node ->
+            MarkdownBlockContent(node, color)
+        }
+    }
+}
 
-                is MarkdownBlock.TextBlock -> {
-                    val lines = block.text.lines()
-                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        lines.forEach { line ->
-                            when {
-                                line.startsWith("### ") -> {
-                                    Text(
-                                        text = parseInlineMarkdown(line.removePrefix("### ")),
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            fontFamily = VoxSansFamily,
-                                            fontWeight = FontWeight.SemiBold
-                                        ),
-                                        color = color
-                                    )
-                                }
-                                line.startsWith("## ") -> {
-                                    Text(
-                                        text = parseInlineMarkdown(line.removePrefix("## ")),
-                                        style = MaterialTheme.typography.titleLarge.copy(
-                                            fontFamily = VoxSansFamily,
-                                            fontSize = 18.sp
-                                        ),
-                                        color = color
-                                    )
-                                }
-                                line.startsWith("# ") -> {
-                                    Text(
-                                        text = parseInlineMarkdown(line.removePrefix("# ")),
-                                        style = MaterialTheme.typography.headlineSmall.copy(
-                                            fontFamily = VoxSansFamily,
-                                            fontSize = 20.sp
-                                        ),
-                                        color = color
-                                    )
-                                }
-                                line.trimStart().startsWith("- ") || line.trimStart().startsWith("* ") -> {
-                                    val bulletText = line.trimStart().drop(2)
-                                    Row(modifier = Modifier.padding(start = 6.dp)) {
-                                        Text(
-                                            "•  ",
-                                            color = VoxBlueAccentBright,
-                                            fontWeight = FontWeight.Bold,
-                                            fontFamily = VoxSansFamily
-                                        )
-                                        Text(
-                                            text = parseInlineMarkdown(bulletText),
-                                            style = MaterialTheme.typography.bodyLarge.copy(fontFamily = VoxSansFamily),
-                                            color = color
-                                        )
+@Composable
+private fun MarkdownBlockContent(node: Node, color: Color) {
+    when (node) {
+        is Paragraph -> MarkdownParagraph(node, color)
+        is Heading -> MarkdownHeading(node, color)
+        is FencedCodeBlock -> CodeBlockContent(node.literal, node.info.orEmpty().substringBefore(' '))
+        is IndentedCodeBlock -> CodeBlockContent(node.literal, "")
+        is BlockQuote -> BlockQuoteContent(node, color)
+        is BulletList -> MarkdownList(node, color)
+        is OrderedList -> MarkdownList(node, color)
+        is TableBlock -> MarkdownTable(node, color)
+        is ThematicBreak -> HorizontalDivider(color = VoxDivider)
+        is HtmlBlock -> Text(
+            text = node.literal,
+            style = MaterialTheme.typography.bodyLarge.copy(fontFamily = VoxSansFamily),
+            color = color
+        )
+        else -> if (node is CustomNode) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                node.children().forEach { MarkdownBlockContent(it, color) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MarkdownHeading(node: Heading, color: Color) {
+    val style = when (node.level) {
+        1 -> MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        2 -> MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        3 -> MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+        4 -> MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+        else -> MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+    }.copy(fontFamily = VoxSansFamily)
+    MarkdownInlineContent(node, style, color)
+}
+
+@Composable
+private fun MarkdownParagraph(node: Paragraph, color: Color) {
+    MarkdownInlineContent(
+        node,
+        MaterialTheme.typography.bodyLarge.copy(fontFamily = VoxSansFamily),
+        color
+    )
+}
+
+@Composable
+private fun MarkdownInlineContent(node: Node, style: TextStyle, color: Color) {
+    val uriHandler = LocalUriHandler.current
+    val pieces = remember(node) {
+        buildList {
+            var current = AnnotatedString.Builder()
+            fun flush() {
+                if (current.length > 0) {
+                    add(InlinePiece.Text(current.toAnnotatedString()))
+                    current = AnnotatedString.Builder()
+                }
+            }
+            node.children().forEach { child ->
+                if (child is Image) {
+                    flush()
+                    add(InlinePiece.Image(child.destination, child.title.orEmpty(), child.inlineText()))
+                } else {
+                    current.appendMarkdownNode(child)
+                }
+            }
+            flush()
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        pieces.forEach { piece ->
+            when (piece) {
+                is InlinePiece.Text -> {
+                    ClickableText(
+                        text = piece.value,
+                        style = style.copy(color = color),
+                        onClick = { offset ->
+                            piece.value.getStringAnnotations(LINK_ANNOTATION, offset, offset)
+                                .firstOrNull()
+                                ?.item
+                                ?.let { destination ->
+                                    val scheme = Uri.parse(destination).scheme?.lowercase()
+                                    if (scheme in setOf("http", "https", "mailto", "tel")) {
+                                        uriHandler.openUri(destination)
                                     }
                                 }
-                                line.isNotBlank() -> {
-                                    Text(
-                                        text = parseInlineMarkdown(line),
-                                        style = MaterialTheme.typography.bodyLarge.copy(fontFamily = VoxSansFamily),
-                                        color = color
-                                    )
-                                }
-                            }
                         }
+                    )
+                }
+                is InlinePiece.Image -> {
+                    val imageUrl = safeRemoteImageUrl(piece.destination)
+                    if (imageUrl != null) {
+                        AsyncImage(
+                            model = imageUrl,
+                            contentDescription = piece.title.ifBlank { piece.altText },
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 320.dp)
+                        )
+                    } else if (piece.altText.isNotBlank()) {
+                        Text(text = piece.altText, style = style, color = color)
                     }
                 }
             }
@@ -251,103 +299,253 @@ fun MarkdownText(
     }
 }
 
-private fun parseMarkdownBlocks(input: String): List<MarkdownBlock> {
-    val result = mutableListOf<MarkdownBlock>()
-    val lines = input.lines()
-    val textBuf = StringBuilder()
-    val codeBuf = StringBuilder()
-    var inCode = false
-    var codeLang = ""
-
-    for (line in lines) {
-        val trimmed = line.trimStart()
-        if (trimmed.startsWith("```")) {
-            if (!inCode) {
-                if (textBuf.isNotBlank()) {
-                    result.add(MarkdownBlock.TextBlock(textBuf.toString().trimEnd()))
-                    textBuf.clear()
-                }
-                inCode = true
-                codeLang = trimmed.removePrefix("```").trim()
-                codeBuf.clear()
-            } else {
-                result.add(MarkdownBlock.CodeBlock(codeLang, codeBuf.toString().trimEnd()))
-                codeBuf.clear()
-                inCode = false
-                codeLang = ""
-            }
-        } else if (inCode) {
-            codeBuf.appendLine(line)
-        } else {
-            textBuf.appendLine(line)
-        }
-    }
-
-    if (inCode && codeBuf.isNotEmpty()) {
-        result.add(MarkdownBlock.CodeBlock(codeLang, codeBuf.toString().trimEnd()))
-    }
-    if (textBuf.isNotBlank()) {
-        result.add(MarkdownBlock.TextBlock(textBuf.toString().trimEnd()))
-    }
-    if (result.isEmpty()) {
-        result.add(MarkdownBlock.TextBlock(input))
-    }
-    return result
+private sealed interface InlinePiece {
+    data class Text(val value: AnnotatedString) : InlinePiece
+    data class Image(val destination: String, val title: String, val altText: String) : InlinePiece
 }
 
-private fun parseInlineMarkdown(text: String): AnnotatedString {
-    return buildAnnotatedString {
-        var i = 0
-        while (i < text.length) {
-            when {
-                text.startsWith("**", i) -> {
-                    val end = text.indexOf("**", i + 2)
-                    if (end != -1) {
-                        withStyle(SpanStyle(fontWeight = FontWeight.Bold, fontFamily = VoxSansFamily)) {
-                            append(text.substring(i + 2, end))
-                        }
-                        i = end + 2
-                    } else {
-                        append(text[i])
-                        i++
-                    }
+@Composable
+private fun CodeBlockContent(code: String, language: String) {
+    val clipboard = LocalClipboardManager.current
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = Color(0x880B1020),
+        border = BorderStroke(1.dp, VoxWhite.copy(alpha = 0.14f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (language.isNotBlank()) {
+                    Text(
+                        text = language,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = VoxSansFamily),
+                        color = VoxBlueAccentBright
+                    )
+                } else {
+                    Spacer(modifier = Modifier.width(1.dp))
                 }
-                text[i] == '`' -> {
-                    val end = text.indexOf('`', i + 1)
-                    if (end != -1) {
-                        withStyle(
-                            SpanStyle(
-                                fontFamily = VoxSansFamily,
-                                fontWeight = FontWeight.Medium,
-                                background = Color(0x661C2744),
-                                color = Color(0xFF9AC5FF)
+                IconButton(
+                    onClick = { clipboard.setText(AnnotatedString(code.trimEnd())) },
+                    modifier = Modifier.size(30.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ContentCopy,
+                        contentDescription = "Copy code",
+                        tint = VoxTextSecondary,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+            }
+            Text(
+                text = code.trimEnd(),
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 13.5.sp,
+                    lineHeight = 20.sp
+                ),
+                color = VoxWhite,
+                modifier = Modifier.horizontalScroll(rememberScrollState())
+            )
+        }
+    }
+}
+
+@Composable
+private fun BlockQuoteContent(node: BlockQuote, color: Color) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Surface(
+            modifier = Modifier.width(3.dp).heightIn(min = 24.dp),
+            color = VoxBlueAccentBright,
+            shape = RoundedCornerShape(2.dp)
+        ) {}
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            node.children().forEach { MarkdownBlockContent(it, color.copy(alpha = 0.88f)) }
+        }
+    }
+}
+
+@Composable
+private fun MarkdownList(node: ListBlock, color: Color) {
+    val ordered = node is OrderedList
+    val start = (node as? OrderedList)?.startNumber ?: 1
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        var index = start
+        node.children().filterIsInstance<ListItem>().forEach { item ->
+            val taskMarker = item.findTaskMarker()
+            val marker = when {
+                taskMarker != null -> if (taskMarker.isChecked) "☑" else "☐"
+                ordered -> "${index}."
+                else -> "•"
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                Text(
+                    text = marker,
+                    color = if (taskMarker != null) VoxBlueAccentBright else color,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = VoxSansFamily
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    item.children().forEach { MarkdownBlockContent(it, color) }
+                }
+            }
+            index++
+        }
+    }
+}
+
+@Composable
+private fun MarkdownTable(node: TableBlock, color: Color) {
+    val rows = buildList {
+        node.children().forEach { section ->
+            section.children().filterIsInstance<TableRow>().forEach(::add)
+        }
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+    ) {
+        rows.forEach { row ->
+            Row {
+                row.children().filterIsInstance<TableCell>().forEach { cell ->
+                    Surface(
+                        color = if (cell.isHeader) Color(0x553474FF) else Color(0x33141920),
+                        border = BorderStroke(0.5.dp, VoxDivider),
+                        modifier = Modifier.width(160.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                            MarkdownInlineContent(
+                                node = cell,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontFamily = VoxSansFamily,
+                                    fontWeight = if (cell.isHeader) FontWeight.SemiBold else FontWeight.Normal,
+                                    textAlign = when (cell.alignment) {
+                                        TableCell.Alignment.CENTER -> TextAlign.Center
+                                        TableCell.Alignment.RIGHT -> TextAlign.End
+                                        else -> TextAlign.Start
+                                    }
+                                ),
+                                color = color
                             )
-                        ) {
-                            append(" ${text.substring(i + 1, end)} ")
                         }
-                        i = end + 1
-                    } else {
-                        append(text[i])
-                        i++
                     }
-                }
-                text[i] == '*' -> {
-                    val end = text.indexOf('*', i + 1)
-                    if (end != -1 && end > i + 1) {
-                        withStyle(SpanStyle(fontStyle = FontStyle.Italic, fontFamily = VoxSansFamily)) {
-                            append(text.substring(i + 1, end))
-                        }
-                        i = end + 1
-                    } else {
-                        append(text[i])
-                        i++
-                    }
-                }
-                else -> {
-                    append(text[i])
-                    i++
                 }
             }
         }
+    }
+}
+
+private fun Node.children(): List<Node> = buildList {
+    var child = firstChild
+    while (child != null) {
+        add(child)
+        child = child.next
+    }
+}
+
+private fun ListItem.findTaskMarker(): TaskListItemMarker? {
+    children().filterIsInstance<Paragraph>().forEach { paragraph ->
+        paragraph.children().filterIsInstance<TaskListItemMarker>().firstOrNull()?.let {
+            return it
+        }
+    }
+    return null
+}
+
+private fun safeRemoteImageUrl(destination: String): String? {
+    val uri = Uri.parse(destination)
+    if (uri.scheme !in setOf("http", "https") || uri.host.isNullOrBlank() || uri.userInfo != null) {
+        return null
+    }
+    return destination
+}
+
+private fun Node.inlineText(): String = buildString {
+    fun appendNode(node: Node) {
+        when (node) {
+            is MarkdownNodeText -> append(node.literal)
+            is Code -> append(node.literal)
+            is SoftLineBreak, is HardLineBreak -> append(' ')
+            is HtmlInline -> append(node.literal)
+            is Image -> append(node.inlineText())
+            is TaskListItemMarker -> Unit
+            else -> node.children().forEach(::appendNode)
+        }
+    }
+    children().forEach(::appendNode)
+}
+
+private fun AnnotatedString.Builder.appendMarkdownNode(node: Node) {
+    when (node) {
+        is MarkdownNodeText -> append(node.literal)
+        is Code -> withStyle(
+            SpanStyle(
+                fontFamily = FontFamily.Monospace,
+                background = Color(0x661C2744),
+                color = Color(0xFF9AC5FF)
+            )
+        ) {
+            append(" ")
+            append(node.literal)
+            append(" ")
+        }
+        is StrongEmphasis -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+            node.children().forEach(::appendMarkdownNode)
+        }
+        is org.commonmark.node.Emphasis -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) {
+            node.children().forEach(::appendMarkdownNode)
+        }
+        is Strikethrough -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) {
+            node.children().forEach(::appendMarkdownNode)
+        }
+        is Link -> {
+            pushStringAnnotation(LINK_ANNOTATION, node.destination)
+            withStyle(
+                SpanStyle(
+                    color = VoxBlueAccentBright,
+                    textDecoration = TextDecoration.Underline
+                )
+            ) {
+                node.children().forEach(::appendMarkdownNode)
+            }
+            pop()
+        }
+        is Image -> {
+            pushStringAnnotation(LINK_ANNOTATION, node.destination)
+            withStyle(
+                SpanStyle(
+                    color = VoxBlueAccentBright,
+                    textDecoration = TextDecoration.Underline
+                )
+            ) {
+                append(node.inlineText())
+            }
+            pop()
+        }
+        is SoftLineBreak -> append(' ')
+        is HardLineBreak -> append('\n')
+        is HtmlInline -> append(node.literal)
+        is TaskListItemMarker -> Unit
+        else -> node.children().forEach(::appendMarkdownNode)
     }
 }

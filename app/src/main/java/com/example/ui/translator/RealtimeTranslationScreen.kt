@@ -172,6 +172,7 @@ fun RealtimeTranslationScreen(
     }
 
     val isMicOff = !state.isListening || ttsState.playbackState == AudioPlaybackState.PAUSED
+    val isMicPaused = state.isPaused || ttsState.playbackState == AudioPlaybackState.PAUSED
     val isAudioActive = state.isListening ||
         ttsState.playbackState == AudioPlaybackState.PLAYING ||
         ttsState.isSynthesizing
@@ -181,7 +182,7 @@ fun RealtimeTranslationScreen(
         state.isTranslating -> strings.translating
         ttsState.isSynthesizing -> strings.synthesizingPiper
         ttsState.playbackState == AudioPlaybackState.PLAYING -> strings.playingOnThisDevice
-        isMicOff -> strings.micOff
+        isMicPaused -> strings.micOff
         state.segments.isNotEmpty() -> strings.playingOnThisDevice
         else -> strings.readyToTranslate
     }

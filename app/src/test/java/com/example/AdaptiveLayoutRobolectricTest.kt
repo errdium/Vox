@@ -1,11 +1,14 @@
 package com.example
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.local.AppLanguage
 import com.example.ui.assistant.AssistantScreen
 import com.example.ui.assistant.AssistantViewModel
 import com.example.ui.conversation.ConversationScreen
@@ -14,7 +17,9 @@ import com.example.ui.home.MainMenuScreen
 import com.example.ui.settings.ModelManagerScreen
 import com.example.ui.settings.SettingsScreen
 import com.example.ui.settings.SettingsViewModel
+import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.VoxTheme
+import com.example.ui.theme.stringsFor
 import com.example.ui.translator.ModeSelectionScreen
 import com.example.ui.translator.RealtimeTranslationScreen
 import com.example.ui.translator.TranslatorViewModel
@@ -118,18 +123,24 @@ class AdaptiveLayoutRobolectricTest {
 
         composeTestRule.setContent {
             VoxTheme {
-                RealtimeTranslationScreen(
-                    viewModel = vm,
-                    initialTextOnly = false,
-                    onBack = {},
-                    onOpenResultsExpanded = {},
-                    onOpenSettings = {}
-                )
+                CompositionLocalProvider(
+                    LocalAppStrings provides stringsFor(AppLanguage.RUSSIAN)
+                ) {
+                    RealtimeTranslationScreen(
+                        viewModel = vm,
+                        initialTextOnly = false,
+                        onBack = {},
+                        onOpenResultsExpanded = {},
+                        onOpenSettings = {}
+                    )
+                }
             }
         }
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText("Могу переводить").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Микрофон выключен").assertDoesNotExist()
+        composeTestRule.onNodeWithContentDescription("Включить микрофон").assertIsDisplayed()
         composeTestRule.onNodeWithTag("pause_resume_button").assertIsDisplayed()
     }
 

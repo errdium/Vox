@@ -909,6 +909,7 @@ fun AssistantScreen(
                                     Spacer(modifier = Modifier.height(6.dp))
                                 }
                             }
+                            }
                         }
                     }
 

@@ -132,6 +132,15 @@ jobs:
         if: github.event_name == 'pull_request'
         run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
+      - name: Upload Debug APK (PR check)
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: kara-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Collect build artifacts
         if: github.event_name != 'pull_request'
         shell: bash

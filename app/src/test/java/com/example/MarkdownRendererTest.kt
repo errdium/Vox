@@ -30,7 +30,11 @@ class MarkdownRendererTest {
 
                     **bold**, *italic*, ~~deleted~~, `inline code`, [docs](https://example.com) and https://example.org.
 
+                    Inline <strong>HTML</strong>.
+
                     > A quoted paragraph.
+
+                    <div><b>Block HTML</b></div>
                     """.trimIndent()
                 )
             }
@@ -41,7 +45,9 @@ class MarkdownRendererTest {
             "bold, italic, deleted,  inline code , docs and https://example.org.",
             substring = true
         ).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Inline HTML.").assertIsDisplayed()
         composeTestRule.onNodeWithText("A quoted paragraph.").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Block HTML", substring = true).assertIsDisplayed()
     }
 
     @Test

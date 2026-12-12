@@ -1,6 +1,12 @@
 package com.example.ui.assistant
 
 import android.net.Uri
+import android.text.Html
+import android.text.style.StrikethroughSpan
+import android.text.style.StyleSpan
+import android.text.style.TypefaceSpan
+import android.text.style.URLSpan
+import android.text.style.UnderlineSpan
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -201,8 +207,8 @@ private fun MarkdownBlockContent(node: Node, color: Color) {
         is OrderedList -> MarkdownList(node, color)
         is TableBlock -> MarkdownTable(node, color)
         is ThematicBreak -> HorizontalDivider(color = VoxDivider)
-        is HtmlBlock -> Text(
-            text = node.literal,
+        is HtmlBlock -> MarkdownAnnotatedText(
+            text = htmlToAnnotatedString(node.literal),
             style = MaterialTheme.typography.bodyLarge.copy(fontFamily = VoxSansFamily),
             color = color
         )
@@ -247,12 +253,31 @@ private fun MarkdownInlineContent(node: Node, style: TextStyle, color: Color) {
                     current = AnnotatedString.Builder()
                 }
             }
-            node.children().forEach { child ->
-                if (child is Image) {
-                    flush()
-                    add(InlinePiece.Image(child.destination, child.title.orEmpty(), child.inlineText()))
-                } else {
-                    current.appendMarkdownNode(child)
+            val children = node.children()
+            var index = 0
+            while (index < children.size) {
+                when (val child = children[index]) {
+                    is Image -> {
+                        flush()
+                        add(InlinePiece.Image(child.destination, child.title.orEmpty(), child.inlineText()))
+                        index++
+                    }
+                    is HtmlInline -> {
+                        val html = StringBuilder()
+                        while (index < children.size) {
+                            when (val htmlNode = children[index]) {
+                                is HtmlInline -> html.append(htmlNode.literal)
+                                is MarkdownNodeText -> html.append(Html.escapeHtml(htmlNode.literal))
+                                else -> break
+                            }
+                            index++
+                        }
+                        current.append(htmlToAnnotatedString(html.toString()))
+                    }
+                    else -> {
+                        current.appendMarkdownNode(child)
+                        index++
+                    }
                 }
             }
             flush()
@@ -262,23 +287,7 @@ private fun MarkdownInlineContent(node: Node, style: TextStyle, color: Color) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         pieces.forEach { piece ->
             when (piece) {
-                is InlinePiece.Text -> {
-                    ClickableText(
-                        text = piece.value,
-                        style = style.copy(color = color),
-                        onClick = { offset ->
-                            piece.value.getStringAnnotations(LINK_ANNOTATION, offset, offset)
-                                .firstOrNull()
-                                ?.item
-                                ?.let { destination ->
-                                    val scheme = Uri.parse(destination).scheme?.lowercase()
-                                    if (scheme in setOf("http", "https", "mailto", "tel")) {
-                                        uriHandler.openUri(destination)
-                                    }
-                                }
-                        }
-                    )
-                }
+                is InlinePiece.Text -> MarkdownAnnotatedText(piece.value, style, color, uriHandler)
                 is InlinePiece.Image -> {
                     val imageUrl = safeRemoteImageUrl(piece.destination)
                     if (imageUrl != null) {
@@ -297,6 +306,30 @@ private fun MarkdownInlineContent(node: Node, style: TextStyle, color: Color) {
             }
         }
     }
+}
+
+@Composable
+private fun MarkdownAnnotatedText(
+    text: AnnotatedString,
+    style: TextStyle,
+    color: Color,
+    uriHandler: androidx.compose.ui.platform.UriHandler = LocalUriHandler.current
+) {
+    ClickableText(
+        text = text,
+        style = style.copy(color = color),
+        onClick = { offset ->
+            text.getStringAnnotations(LINK_ANNOTATION, offset, offset)
+                .firstOrNull()
+                ?.item
+                ?.let { destination ->
+                    val scheme = Uri.parse(destination).scheme?.lowercase()
+                    if (scheme in setOf("http", "https", "mailto", "tel")) {
+                        uriHandler.openUri(destination)
+                    }
+                }
+        }
+    )
 }
 
 private sealed interface InlinePiece {
@@ -478,6 +511,47 @@ private fun safeRemoteImageUrl(destination: String): String? {
         return null
     }
     return destination
+}
+
+private fun htmlToAnnotatedString(html: String): AnnotatedString {
+    val spanned = Html.fromHtml(html, Html.FROM_HTML_MODE_COMPACT)
+    return buildAnnotatedString {
+        append(spanned)
+        spanned.getSpans(0, spanned.length, Any::class.java).forEach { span ->
+            val start = spanned.getSpanStart(span).coerceAtLeast(0)
+            val end = spanned.getSpanEnd(span).coerceAtMost(spanned.length)
+            if (start >= end) return@forEach
+            val style = when (span) {
+                is StyleSpan -> when (span.style) {
+                    android.graphics.Typeface.BOLD -> SpanStyle(fontWeight = FontWeight.Bold)
+                    android.graphics.Typeface.ITALIC -> SpanStyle(fontStyle = FontStyle.Italic)
+                    android.graphics.Typeface.BOLD_ITALIC -> SpanStyle(
+                        fontWeight = FontWeight.Bold,
+                        fontStyle = FontStyle.Italic
+                    )
+                    else -> null
+                }
+                is TypefaceSpan -> if (span.family.equals("monospace", ignoreCase = true)) {
+                    SpanStyle(fontFamily = FontFamily.Monospace)
+                } else null
+                is UnderlineSpan -> SpanStyle(textDecoration = TextDecoration.Underline)
+                is StrikethroughSpan -> SpanStyle(textDecoration = TextDecoration.LineThrough)
+                else -> null
+            }
+            if (style != null) addStyle(style, start, end)
+            if (span is URLSpan) {
+                addStyle(
+                    SpanStyle(
+                        color = VoxBlueAccentBright,
+                        textDecoration = TextDecoration.Underline
+                    ),
+                    start,
+                    end
+                )
+                addStringAnnotation(LINK_ANNOTATION, span.url, start, end)
+            }
+        }
+    }
 }
 
 private fun Node.inlineText(): String = buildString {

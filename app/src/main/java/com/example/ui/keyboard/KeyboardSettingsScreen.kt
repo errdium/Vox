@@ -2,6 +2,7 @@ package com.example.ui.keyboard
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.foundation.layout.Arrangement
@@ -101,6 +102,8 @@ fun KeyboardSettingsScreen(
 
     var isImeEnabled by remember { mutableStateOf(checkImeEnabled(context)) }
     var isImeDefault by remember { mutableStateOf(checkImeDefault(context)) }
+    var isWmKeyboardInstalled by remember { mutableStateOf(checkWmKeyboardInstalled(context)) }
+    var isWmKeyboardDefault by remember { mutableStateOf(checkImeDefault(context, WM_KEYBOARD_PACKAGE)) }
     var testInputText by remember { mutableStateOf("") }
 
     DisposableEffect(lifecycleOwner) {
@@ -108,6 +111,8 @@ fun KeyboardSettingsScreen(
             if (event == Lifecycle.Event.ON_RESUME) {
                 isImeEnabled = checkImeEnabled(context)
                 isImeDefault = checkImeDefault(context)
+                isWmKeyboardInstalled = checkWmKeyboardInstalled(context)
+                isWmKeyboardDefault = checkImeDefault(context, WM_KEYBOARD_PACKAGE)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -189,8 +194,18 @@ fun KeyboardSettingsScreen(
                                     isRu = isRu,
                                     isImeEnabled = isImeEnabled,
                                     isImeDefault = isImeDefault,
+                                    isWmKeyboardInstalled = isWmKeyboardInstalled,
+                                    isWmKeyboardDefault = isWmKeyboardDefault,
                                     testInputText = testInputText,
                                     onTestInputChange = { testInputText = it },
+                                    onInstallWmKeyboard = {
+                                        context.startActivity(
+                                            Intent(
+                                                Intent.ACTION_VIEW,
+                                                Uri.parse("https://play.google.com/store/apps/details?id=com.wasimaster.wmkeyboard")
+                                            )
+                                        )
+                                    },
                                     onOpenSystemImeSettings = {
                                         context.startActivity(
                                             Intent(Settings.ACTION_INPUT_METHOD_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -239,8 +254,18 @@ fun KeyboardSettingsScreen(
                                 isRu = isRu,
                                 isImeEnabled = isImeEnabled,
                                 isImeDefault = isImeDefault,
+                                isWmKeyboardInstalled = isWmKeyboardInstalled,
+                                isWmKeyboardDefault = isWmKeyboardDefault,
                                 testInputText = testInputText,
                                 onTestInputChange = { testInputText = it },
+                                onInstallWmKeyboard = {
+                                    context.startActivity(
+                                        Intent(
+                                            Intent.ACTION_VIEW,
+                                            Uri.parse("https://play.google.com/store/apps/details?id=com.wasimaster.wmkeyboard")
+                                        )
+                                    )
+                                },
                                 onOpenSystemImeSettings = {
                                     context.startActivity(
                                         Intent(Settings.ACTION_INPUT_METHOD_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -276,11 +301,86 @@ private fun LazyListScope.activationAndTestSection(
     isRu: Boolean,
     isImeEnabled: Boolean,
     isImeDefault: Boolean,
+    isWmKeyboardInstalled: Boolean,
+    isWmKeyboardDefault: Boolean,
     testInputText: String,
     onTestInputChange: (String) -> Unit,
+    onInstallWmKeyboard: () -> Unit,
     onOpenSystemImeSettings: () -> Unit,
     onShowImePicker: () -> Unit
 ) {
+    item {
+        LiquidGlassCard(
+            shape = RoundedCornerShape(28.dp),
+            tint = Color(0xFF17303A),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = if (isWmKeyboardDefault) {
+                        if (isRu) "WM Keyboard выбрана" else "WM Keyboard is active"
+                    } else {
+                        "WM Keyboard"
+                    },
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = VoxSansFamily
+                    ),
+                    color = VoxWhite
+                )
+                Text(
+                    text = if (isRu) {
+                        when {
+                            isWmKeyboardDefault -> "WM Keyboard установлена и выбрана системной клавиатурой."
+                            isWmKeyboardInstalled -> "WM Keyboard установлена. Выберите её через переключатель клавиатур Android."
+                            else -> "Установите WM Keyboard, затем включите её в настройках Android и выберите через переключатель клавиатур. Это отдельная системная клавиатура."
+                        }
+                    } else {
+                        when {
+                            isWmKeyboardDefault -> "WM Keyboard is installed and selected as the system keyboard."
+                            isWmKeyboardInstalled -> "WM Keyboard is installed. Select it from the Android keyboard picker."
+                            else -> "Install WM Keyboard, then enable it in Android settings and select it from the keyboard picker. It is a separate system keyboard."
+                        }
+                    },
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = VoxSansFamily),
+                    color = VoxTextSecondary
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    LiquidGlassPillButton(
+                        onClick = onInstallWmKeyboard,
+                        containerColor = VoxBlueAccent,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = if (isRu) "Установить WM Keyboard" else "Install WM Keyboard",
+                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = VoxSansFamily),
+                            color = VoxWhite
+                        )
+                    }
+                    LiquidGlassPillButton(
+                        onClick = onShowImePicker,
+                        containerColor = VoxDarkGrayElevated,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = if (isRu) "Выбрать" else "Select",
+                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = VoxSansFamily),
+                            color = VoxWhite
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     item {
         LiquidGlassCard(
             shape = RoundedCornerShape(28.dp),
@@ -315,13 +415,15 @@ private fun LazyListScope.activationAndTestSection(
                     Icon(
                         imageVector = Icons.Rounded.CheckCircle,
                         contentDescription = null,
-                        tint = if (isImeEnabled) VoxSuccess else VoxWarning,
+                        tint = if (isImeDefault || isWmKeyboardDefault || isImeEnabled) VoxSuccess else VoxWarning,
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
                         text = when {
                             isImeDefault && isRu -> "Kara Keyboard активна и выбрана по умолчанию."
                             isImeDefault -> "Kara Keyboard is enabled and selected as active."
+                            isWmKeyboardDefault && isRu -> "Сейчас выбрана WM Keyboard. Клавиатура Kara доступна как альтернатива."
+                            isWmKeyboardDefault -> "WM Keyboard is active. Kara Keyboard remains available as an alternative."
                             isImeEnabled && isRu -> "Включена в настройках Android. Нажмите «Выбрать клавиатуру», чтобы переключиться на неё."
                             isImeEnabled -> "Enabled in Android settings. Tap Switch Keyboard to select Kara."
                             isRu -> "Шаг 1: включите «Kara Keyboard» в настройках экранной клавиатуры Android.\nШаг 2: выберите её в переключателе методов ввода."
@@ -808,3 +910,21 @@ private fun checkImeDefault(context: Context): Boolean {
     return defaultIme.contains(KaraInputMethodService::class.java.simpleName) ||
         defaultIme.startsWith(context.packageName + "/")
 }
+
+private const val WM_KEYBOARD_PACKAGE = "com.wasimaster.wmkeyboard"
+
+private fun checkImeDefault(context: Context, packageName: String): Boolean {
+    val defaultIme = Settings.Secure.getString(
+        context.contentResolver,
+        Settings.Secure.DEFAULT_INPUT_METHOD
+    ).orEmpty()
+    return defaultIme.startsWith("$packageName/")
+}
+
+private fun checkWmKeyboardInstalled(context: Context): Boolean =
+    try {
+        context.packageManager.getApplicationInfo(WM_KEYBOARD_PACKAGE, 0)
+        true
+    } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+        false
+    }

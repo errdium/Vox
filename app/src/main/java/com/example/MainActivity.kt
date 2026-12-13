@@ -26,6 +26,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.example.assist.DigitalAssistantHelper
+import com.example.assist.KaraAssistOverlayActivity
 import com.example.keyboard.KaraInputMethodService
 import com.example.ui.agent.AgentScreen
 import com.example.ui.agent.AgentViewModel
@@ -52,10 +53,14 @@ import com.example.ui.translator.TranslatorViewModel
 
 class MainActivity : ComponentActivity() {
     private val openKeyboardSettingsSignal = mutableStateOf(false)
-    private val openAssistAgentSignal = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (DigitalAssistantHelper.isAssistLaunchIntent(intent)) {
+            openAssistOverlay(intent)
+            finish()
+            return
+        }
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
@@ -69,9 +74,7 @@ class MainActivity : ComponentActivity() {
                     VoxAppNavHost(
                         container = container,
                         openKeyboardSettingsTrigger = openKeyboardSettingsSignal.value,
-                        onConsumedKeyboardSettingsTrigger = { openKeyboardSettingsSignal.value = false },
-                        openAssistAgentTrigger = openAssistAgentSignal.value,
-                        onConsumedAssistAgentTrigger = { openAssistAgentSignal.value = false }
+                        onConsumedKeyboardSettingsTrigger = { openKeyboardSettingsSignal.value = false }
                     )
                 }
             }
@@ -81,15 +84,32 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (DigitalAssistantHelper.isAssistLaunchIntent(intent)) {
+            openAssistOverlay(intent)
+            return
+        }
         handleIncomingIntent(intent)
+    }
+
+    private fun openAssistOverlay(sourceIntent: Intent?) {
+        startActivity(
+            Intent(this, KaraAssistOverlayActivity::class.java).apply {
+                action = sourceIntent?.action ?: Intent.ACTION_ASSIST
+                putExtra(DigitalAssistantHelper.EXTRA_OPEN_ASSIST, true)
+                putExtra(
+                    DigitalAssistantHelper.EXTRA_START_VOICE_CAPTURE,
+                    sourceIntent?.getBooleanExtra(
+                        DigitalAssistantHelper.EXTRA_START_VOICE_CAPTURE,
+                        true
+                    ) ?: true
+                )
+            }
+        )
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent?.getBooleanExtra(KaraInputMethodService.EXTRA_OPEN_KEYBOARD_SETTINGS, false) == true) {
             openKeyboardSettingsSignal.value = true
-        }
-        if (DigitalAssistantHelper.isAssistLaunchIntent(intent)) {
-            openAssistAgentSignal.value = true
         }
     }
 }
@@ -98,9 +118,7 @@ class MainActivity : ComponentActivity() {
 private fun VoxAppNavHost(
     container: AppContainer,
     openKeyboardSettingsTrigger: Boolean,
-    onConsumedKeyboardSettingsTrigger: () -> Unit,
-    openAssistAgentTrigger: Boolean,
-    onConsumedAssistAgentTrigger: () -> Unit
+    onConsumedKeyboardSettingsTrigger: () -> Unit
 ) {
     val navController = rememberNavController()
 
@@ -110,15 +128,6 @@ private fun VoxAppNavHost(
                 launchSingleTop = true
             }
             onConsumedKeyboardSettingsTrigger()
-        }
-    }
-
-    LaunchedEffect(openAssistAgentTrigger) {
-        if (openAssistAgentTrigger) {
-            navController.navigate(VoxRoute.Agent) {
-                launchSingleTop = true
-            }
-            onConsumedAssistAgentTrigger()
         }
     }
 

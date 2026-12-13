@@ -692,7 +692,7 @@ fun SettingsScreen(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = strings.resetPromptBtn,
+                                text = strings.resetSystemPromptBtn,
                                 color = VoxWhite,
                                 fontFamily = VoxSansFamily,
                                 fontSize = 13.sp

@@ -3,6 +3,7 @@ package com.example.ui.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.data.local.AppLanguage
 import com.example.data.local.AppSettingsStore
 import com.example.data.local.TranslationBackendMode
 import com.example.data.local.VoiceSelectionMode
@@ -217,6 +218,22 @@ class SettingsViewModel(
     fun updateAssistantSystemPrompt(prompt: String) {
         viewModelScope.launch {
             settingsStore.setAssistantSystemPrompt(prompt)
+            _feedbackMessage.value = if (settings.value.appLanguage == AppLanguage.RUSSIAN) {
+                "Системный промпт сохранён."
+            } else {
+                "System prompt saved."
+            }
+        }
+    }
+
+    fun resetAssistantSystemPrompt() {
+        viewModelScope.launch {
+            settingsStore.resetAssistantSystemPrompt()
+            _feedbackMessage.value = if (settings.value.appLanguage == AppLanguage.RUSSIAN) {
+                "Системный промпт сброшен по умолчанию."
+            } else {
+                "System prompt reset to default."
+            }
         }
     }
 
@@ -374,16 +391,11 @@ class SettingsViewModel(
     fun testVoiceModel(spec: VoiceModelId) {
         ttsManager.clearError()
         val sample = if (spec == VoiceModelId.RU_IRINA) {
-            "Привет! Локальный синтез речи на базе Piper работает полностью автономно."
+            "Привет! Локальный синтез речи Пайпер работает полностью автономно."
         } else {
             "Hello! Offline neural speech synthesis with Piper is ready."
         }
-        ttsManager.speakImmediate(
-            itemId = "test_${spec.id}",
-            text = sample,
-            preferredLanguageCode = spec.languageCode,
-            modelOverride = spec
-        )
+        ttsManager.speakImmediate("test_${spec.id}", sample, spec.languageCode)
     }
 
     fun updateTtsSettings(

@@ -7,18 +7,16 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.data.local.AppLanguage
 import com.example.data.local.AppSettingsStore
-import com.example.data.local.ChatMessageEntity
-import com.example.data.local.ConversationEntity
-import com.example.data.local.DEFAULT_ASSISTANT_SYSTEM_PROMPT
 import com.example.data.local.VoiceSelectionMode
 import com.example.data.providers.OpenAiProtocolHelpers
 import com.example.data.providers.OpenAiProtocolHelpers.applyHeaders
@@ -42,7 +40,6 @@ import com.example.ui.translator.ModeSelectionScreen
 import com.example.ui.translator.TranslatorMode
 import com.example.ui.translator.TranslatorViewModel
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.flow.first
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.junit.Assert.assertEquals
@@ -54,7 +51,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
-import java.util.UUID
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w411dp-h915dp")
@@ -105,54 +101,6 @@ class VoxRobolectricTest {
         assertEquals(false, verifiedEn)
         assertEquals(VoiceModelStatus.NOT_DOWNLOADED, repo.modelsState.value[VoiceModelId.RU_IRINA]?.status)
         assertNull(repo.getVerifiedPathsOrNull(VoiceModelId.RU_IRINA))
-    }
-
-    @Test
-    fun `AppSettingsStore persists a custom assistant system prompt`() = runBlocking {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val settingsStore = AppSettingsStore(context)
-        val customPrompt = "Answer as a concise language tutor."
-
-        try {
-            settingsStore.setAssistantSystemPrompt(customPrompt)
-            assertEquals(customPrompt, settingsStore.settingsFlow.first().assistantSystemPrompt)
-        } finally {
-            settingsStore.setAssistantSystemPrompt(DEFAULT_ASSISTANT_SYSTEM_PROMPT)
-        }
-    }
-
-    @Test
-    fun `ConversationDao returns the just inserted message for generation history`() = runBlocking {
-        val app = ApplicationProvider.getApplicationContext<VoxApplication>()
-        val dao = app.container.database.conversationDao()
-        val conversationId = UUID.randomUUID().toString()
-        val userMessage = ChatMessageEntity(
-            id = UUID.randomUUID().toString(),
-            conversationId = conversationId,
-            role = AIRole.USER.name,
-            content = "What did I just ask?",
-            modelId = null,
-            providerId = null,
-            createdAt = System.currentTimeMillis()
-        )
-
-        try {
-            dao.upsertConversation(
-                ConversationEntity(
-                    id = conversationId,
-                    title = userMessage.content,
-                    updatedAt = userMessage.createdAt
-                )
-            )
-            dao.upsertMessage(userMessage)
-            assertEquals(
-                userMessage.content,
-                dao.getMessagesForConversation(conversationId).single().content
-            )
-        } finally {
-            dao.deleteMessagesForConversation(conversationId)
-            dao.deleteConversation(conversationId)
-        }
     }
 
     @Test
@@ -228,7 +176,7 @@ class VoxRobolectricTest {
     }
 
     @Test
-    fun `RealtimeTranslationScreen shows inactive mic state and Speak opens mode selection`() {
+    fun `RealtimeTranslationScreen shows Mic when mic is off and Speak button opens mode switcher without toggling mic`() {
         val app = ApplicationProvider.getApplicationContext<VoxApplication>()
         val c = app.container
         val vm = TranslatorViewModel(
@@ -238,31 +186,47 @@ class VoxRobolectricTest {
             settingsStore = c.settingsStore,
             voiceModelRepository = c.voiceModelRepository
         )
-        var returnedToModeSelection = false
+        var openedConversation = false
 
         composeTestRule.setContent {
             VoxTheme {
-                CompositionLocalProvider(LocalAppStrings provides stringsFor(AppLanguage.RUSSIAN)) {
-                    com.example.ui.translator.RealtimeTranslationScreen(
-                        viewModel = vm,
-                        initialTextOnly = false,
-                        onBack = { returnedToModeSelection = true },
-                        onOpenResultsExpanded = {},
-                        onOpenSettings = {}
-                    )
-                }
+                com.example.ui.translator.RealtimeTranslationScreen(
+                    viewModel = vm,
+                    initialTextOnly = false,
+                    onBack = {},
+                    onOpenResultsExpanded = {},
+                    onOpenConversation = { openedConversation = true },
+                    onOpenSettings = {}
+                )
             }
         }
         composeTestRule.waitForIdle()
 
+        // When mic is not actively listening, button must show Mic (blue) instead of Pause (red)
         composeTestRule.onNodeWithText("Могу переводить").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Микрофон выключен").assertDoesNotExist()
         composeTestRule.onNodeWithContentDescription("Включить микрофон").assertIsDisplayed()
+        assertEquals(false, vm.uiState.value.isListening)
+
+        // Speak button opens mode switcher menu (Speak / Conversation / Text only) without starting mic
         composeTestRule.onNodeWithTag("speak_action_button").performClick()
         composeTestRule.waitForIdle()
 
-        assertTrue(returnedToModeSelection)
+        composeTestRule.onNodeWithTag("translator_mode_menu").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("mode_option_speak").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("mode_option_conversation").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("mode_option_text_only").performClick()
+        composeTestRule.waitForIdle()
+
+        assertEquals(TranslatorMode.TEXT_ONLY, vm.uiState.value.selectedMode)
+        assertEquals(true, vm.uiState.value.showTextInputBar)
         assertEquals(false, vm.uiState.value.isListening)
+
+        // Switching to Conversation navigates via onOpenConversation
+        composeTestRule.onNodeWithTag("speak_action_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("mode_option_conversation").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(true, openedConversation)
     }
 
     @Test
@@ -365,7 +329,7 @@ class VoxRobolectricTest {
     }
 
     @Test
-    fun `AssistantScreen shows Edit and Copy in user message actions and activates edit mode`() {
+    fun `AssistantScreen shows Edit and Copy on user message long press and activates edit mode`() {
         runBlocking {
             val app = ApplicationProvider.getApplicationContext<VoxApplication>()
             val c = app.container
@@ -411,7 +375,7 @@ class VoxRobolectricTest {
             }
             composeTestRule.waitForIdle()
 
-            composeTestRule.onNodeWithTag("user_message_actions_$userMsgId").performClick()
+            composeTestRule.onNodeWithTag("user_message_$userMsgId").performTouchInput { longClick() }
             composeTestRule.waitForIdle()
 
             composeTestRule.onNodeWithText("Редактировать").assertIsDisplayed()

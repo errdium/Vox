@@ -29,9 +29,9 @@ class PiperTtsEngine(
         text: String,
         speed: Float = 1.0f
     ): Result<SynthesizedSpeech> = withContext(Dispatchers.Default) {
-        val cleanText = text.trim()
+        val cleanText = sanitizeForPiper(text)
         if (cleanText.isEmpty()) {
-            return@withContext Result.failure(IllegalArgumentException("Text is empty"))
+            return@withContext Result.failure(IllegalArgumentException("Text is empty or contains no speakable characters"))
         }
 
         val verifiedPaths = voiceModelRepository.getVerifiedPathsOrNull(modelId)
@@ -51,17 +51,24 @@ class PiperTtsEngine(
                     sid = 0,
                     speed = speed.coerceIn(0.5f, 1.8f)
                 )
-                if (generated.samples.isEmpty()) {
-                    Result.failure(IllegalStateException("TTS synthesized zero audio samples."))
+                val rawSamples = generated.samples
+                val sampleRate = generated.sampleRate
+                if (rawSamples.isEmpty() || sampleRate !in 8000..192000) {
+                    Result.failure(IllegalStateException("TTS synthesized invalid or empty audio ($sampleRate Hz)."))
                 } else {
+                    val safeSamples = FloatArray(rawSamples.size) { idx ->
+                        val s = rawSamples[idx]
+                        if (s.isFinite()) s.coerceIn(-1f, 1f) else 0f
+                    }
                     Result.success(
                         SynthesizedSpeech(
-                            samples = generated.samples,
-                            sampleRate = generated.sampleRate
+                            samples = safeSamples,
+                            sampleRate = sampleRate
                         )
                     )
                 }
             } catch (e: Throwable) {
+                loadedEngines.remove(modelId)?.let { engine -> runCatching { engine.release() } }
                 Result.failure(e)
             }
         }
@@ -100,5 +107,31 @@ class PiperTtsEngine(
     suspend fun releaseAll() = mutex.withLock {
         loadedEngines.values.forEach { runCatching { it.release() } }
         loadedEngines.clear()
+    }
+
+    companion object {
+        internal fun sanitizeForPiper(raw: String): String {
+            val normalized = raw
+                .replace("\u2014", ", ")
+                .replace("\u2013", ", ")
+                .replace('\u00AB', '"')
+                .replace('\u00BB', '"')
+                .replace('\u201C', '"')
+                .replace('\u201D', '"')
+                .replace('\u2018', '\'')
+                .replace('\u2019', '\'')
+            val sb = StringBuilder(normalized.length)
+            for (ch in normalized) {
+                when {
+                    Character.isSurrogate(ch) -> Unit
+                    ch == '\u200B' || ch == '\u200C' || ch == '\u200D' || ch == '\uFEFF' -> Unit
+                    ch.code < 0x20 && ch != '\n' && ch != '\t' -> Unit
+                    ch.isLetterOrDigit() || ch.isWhitespace() || ch in ".,!?;:-'\"()/" -> sb.append(ch)
+                    else -> sb.append(' ')
+                }
+            }
+            val collapsed = sb.toString().replace(Regex("\\s+"), " ").trim()
+            return if (collapsed.any { it.isLetterOrDigit() }) collapsed else ""
+        }
     }
 }

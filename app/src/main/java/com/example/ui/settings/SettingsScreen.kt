@@ -1,5 +1,9 @@
 package com.example.ui.settings
 
+import android.content.Intent
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,6 +36,7 @@ import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDownload
@@ -40,6 +45,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -61,6 +67,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -72,15 +79,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.assist.DigitalAssistantHelper
 import com.example.data.local.AppLanguage
-import com.example.data.local.DEFAULT_ASSISTANT_SYSTEM_PROMPT
+import com.example.data.local.AppSettingsStore
 import com.example.data.local.TranslationBackendMode
 import com.example.data.local.VoiceSelectionMode
 import com.example.data.tts.VoiceModelId
@@ -155,6 +167,26 @@ fun SettingsScreen(
     var timeoutValue by remember(settings.requestTimeoutSeconds) { mutableIntStateOf(settings.requestTimeoutSeconds) }
     var streamEnabled by remember(settings.streamResponses) { mutableStateOf(settings.streamResponses) }
 
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isDefaultAssistant by remember {
+        mutableStateOf(DigitalAssistantHelper.isDefaultDigitalAssistant(context))
+    }
+    val assistantRoleLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        isDefaultAssistant = DigitalAssistantHelper.isDefaultDigitalAssistant(context)
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                isDefaultAssistant = DigitalAssistantHelper.isDefaultDigitalAssistant(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     @OptIn(ExperimentalLayoutApi::class)
     fun LazyListScope.addPrimarySettingsColumnItems() {
         // 0. APP LANGUAGE
@@ -211,6 +243,101 @@ fun SettingsScreen(
                                 modifier = Modifier.testTag(tag)
                             )
                         }
+                    }
+                }
+            }
+        }
+
+        // 0b. DEVICE DIGITAL ASSISTANT
+        item(key = "digital_assistant_section") {
+            SectionTitle(strings.digitalAssistantSection)
+            LiquidGlassCard(
+                shape = RoundedCornerShape(30.dp),
+                tint = if (isDefaultAssistant) VoxBlueGrayCard else VoxDarkGray,
+                tintAlpha = 0.78f,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("digital_assistant_settings_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = VoxBlueAccentBright,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = strings.digitalAssistantTitle,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = VoxSansFamily
+                                ),
+                                color = VoxWhite
+                            )
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = (if (isDefaultAssistant) VoxSuccess else VoxTextMuted).copy(alpha = 0.18f)
+                        ) {
+                            Text(
+                                text = if (isDefaultAssistant) strings.digitalAssistantActiveBadge else strings.digitalAssistantInactiveBadge,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = VoxSansFamily,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = if (isDefaultAssistant) VoxSuccess else VoxTextSecondary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = strings.digitalAssistantSub,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = VoxSansFamily),
+                        color = VoxTextSecondary
+                    )
+
+                    LiquidGlassPillButton(
+                        onClick = {
+                            runCatching {
+                                assistantRoleLauncher.launch(
+                                    DigitalAssistantHelper.buildRoleOrSettingsIntent(context)
+                                )
+                            }.onFailure {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                }
+                            }
+                        },
+                        shape = CircleShape,
+                        containerColor = if (isDefaultAssistant) VoxDarkGrayElevated else VoxBlueAccent,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("set_default_assistant_button")
+                    ) {
+                        Text(
+                            text = if (isDefaultAssistant) strings.assistantSettingsBtn else strings.setDefaultAssistantBtn,
+                            color = VoxWhite,
+                            fontFamily = VoxSansFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp
+                        )
                     }
                 }
             }
@@ -353,74 +480,6 @@ fun SettingsScreen(
 
     @OptIn(ExperimentalLayoutApi::class)
     fun LazyListScope.addSecondarySettingsColumnItems() {
-        item(key = "assistant_system_prompt_section") {
-            var promptDraft by remember { mutableStateOf(settings.assistantSystemPrompt) }
-            var isEditingPrompt by remember { mutableStateOf(false) }
-            LaunchedEffect(settings.assistantSystemPrompt) {
-                if (!isEditingPrompt) promptDraft = settings.assistantSystemPrompt
-            }
-            SectionTitle(strings.assistantPromptSection)
-            LiquidGlassCard(
-                shape = RoundedCornerShape(30.dp),
-                tint = VoxDarkGray,
-                tintAlpha = 0.78f,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = strings.assistantPromptHint,
-                        color = VoxTextSecondary,
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = VoxSansFamily)
-                    )
-                    OutlinedTextField(
-                        value = promptDraft,
-                        onValueChange = {
-                            promptDraft = it
-                            isEditingPrompt = true
-                        },
-                        label = { Text(strings.assistantPromptLabel, fontFamily = VoxSansFamily) },
-                        minLines = 4,
-                        maxLines = 10,
-                        shape = RoundedCornerShape(20.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = VoxBlueAccent,
-                            unfocusedBorderColor = VoxDivider,
-                            focusedTextColor = VoxWhite,
-                            unfocusedTextColor = VoxWhite
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("assistant_system_prompt_input")
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
-                    ) {
-                        TextButton(
-                            onClick = {
-                                promptDraft = DEFAULT_ASSISTANT_SYSTEM_PROMPT
-                                isEditingPrompt = true
-                            }
-                        ) {
-                            Text(strings.resetPromptBtn, color = VoxTextSecondary, fontFamily = VoxSansFamily)
-                        }
-                        TextButton(
-                            onClick = {
-                                viewModel.updateAssistantSystemPrompt(promptDraft)
-                                isEditingPrompt = false
-                            },
-                            modifier = Modifier.testTag("save_assistant_system_prompt")
-                        ) {
-                            Text(strings.saveBtn, color = VoxBlueAccentBright, fontFamily = VoxSansFamily)
-                        }
-                    }
-                }
-            }
-        }
-
         // 3. AI PARAMETERS
         item(key = "ai_parameters_section") {
             val caps = activeProvider?.capabilities
@@ -530,6 +589,115 @@ fun SettingsScreen(
                             valueRange = 15f..180f,
                             colors = SliderDefaults.colors(thumbColor = VoxBlueAccentBright, activeTrackColor = VoxBlueAccent)
                         )
+                    }
+                }
+            }
+        }
+
+        // 3b. AI SYSTEM PROMPT EDITOR
+        item(key = "system_prompt_section") {
+            var promptDraft by remember(settings.assistantSystemPrompt) {
+                mutableStateOf(settings.assistantSystemPrompt)
+            }
+            val isPromptModified = promptDraft.trim().isNotEmpty() &&
+                promptDraft.trim() != settings.assistantSystemPrompt.trim()
+            val canResetPrompt = promptDraft.trim() != AppSettingsStore.DEFAULT_ASSISTANT_SYSTEM_PROMPT.trim() ||
+                settings.assistantSystemPrompt.trim() != AppSettingsStore.DEFAULT_ASSISTANT_SYSTEM_PROMPT.trim()
+
+            SectionTitle(strings.aiSystemPromptSection)
+            LiquidGlassCard(
+                shape = RoundedCornerShape(30.dp),
+                tint = VoxDarkGray,
+                tintAlpha = 0.78f,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("system_prompt_section")
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = strings.aiSystemPromptLabel,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = VoxSansFamily
+                        ),
+                        color = VoxWhite
+                    )
+                    Text(
+                        text = strings.aiSystemPromptHint,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = VoxSansFamily),
+                        color = VoxTextSecondary
+                    )
+                    OutlinedTextField(
+                        value = promptDraft,
+                        onValueChange = { promptDraft = it },
+                        placeholder = {
+                            Text(
+                                text = strings.systemPromptPlaceholder,
+                                color = VoxTextMuted,
+                                fontFamily = VoxSansFamily
+                            )
+                        },
+                        minLines = 3,
+                        maxLines = 8,
+                        shape = RoundedCornerShape(22.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = VoxBlueAccentBright,
+                            unfocusedBorderColor = VoxDivider,
+                            focusedTextColor = VoxWhite,
+                            unfocusedTextColor = VoxWhite
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("system_prompt_input")
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        LiquidGlassPillButton(
+                            onClick = { viewModel.updateAssistantSystemPrompt(promptDraft) },
+                            enabled = isPromptModified,
+                            containerColor = VoxBlueAccent,
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("save_system_prompt_button")
+                        ) {
+                            Text(
+                                text = strings.saveBtn,
+                                fontFamily = VoxSansFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp
+                            )
+                        }
+                        LiquidGlassPillButton(
+                            onClick = {
+                                promptDraft = AppSettingsStore.DEFAULT_ASSISTANT_SYSTEM_PROMPT
+                                viewModel.resetAssistantSystemPrompt()
+                            },
+                            enabled = canResetPrompt,
+                            containerColor = VoxDarkGrayElevated,
+                            shape = CircleShape,
+                            modifier = Modifier.testTag("reset_system_prompt_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.RestartAlt,
+                                contentDescription = null,
+                                tint = VoxWhite,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = strings.resetPromptBtn,
+                                color = VoxWhite,
+                                fontFamily = VoxSansFamily,
+                                fontSize = 13.sp
+                            )
+                        }
                     }
                 }
             }
@@ -890,7 +1058,8 @@ fun SettingsScreen(
                             LazyColumn(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .fillMaxWidth(),
+                                    .fillMaxWidth()
+                                    .testTag("settings_list"),
                                 contentPadding = PaddingValues(bottom = 24.dp),
                                 verticalArrangement = Arrangement.spacedBy(14.dp)
                             ) {

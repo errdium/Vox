@@ -9,11 +9,15 @@ import android.media.AudioTrack
 import android.os.Build
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.roundToInt
 
 enum class AudioPlaybackState {
     IDLE,
@@ -22,8 +26,8 @@ enum class AudioPlaybackState {
 }
 
 /**
- * Streams synthesized PCM float audio through Android AudioTrack with pause/resume/stop
- * and audio focus interruption handling.
+ * Streams synthesized PCM audio through Android AudioTrack (float with automatic 16-bit PCM fallback)
+ * with pause/resume/stop, mutex serialization, and audio focus handling.
  */
 class AudioPlayer(context: Context) {
 
@@ -31,6 +35,7 @@ class AudioPlayer(context: Context) {
     private val _playbackState = MutableStateFlow(AudioPlaybackState.IDLE)
     val playbackState: StateFlow<AudioPlaybackState> = _playbackState.asStateFlow()
 
+    private val playMutex = Mutex()
     private val isPaused = AtomicBoolean(false)
     private val isStopped = AtomicBoolean(false)
     @Volatile
@@ -48,80 +53,127 @@ class AudioPlayer(context: Context) {
     }
 
     suspend fun play(samples: FloatArray, sampleRate: Int) = withContext(Dispatchers.IO) {
+        if (samples.isEmpty() || sampleRate !in 8000..192000) return@withContext
+
         stopInternal()
-        isPaused.set(false)
-        isStopped.set(false)
+        playMutex.withLock {
+            isPaused.set(false)
+            isStopped.set(false)
 
-        if (sampleRate !in 8_000..96_000) {
-            throw IllegalArgumentException("Unsupported audio sample rate: $sampleRate Hz.")
+            runCatching { requestAudioFocus() }
+            if (isStopped.get()) {
+                abandonAudioFocus()
+                _playbackState.value = AudioPlaybackState.IDLE
+                return@withLock
+            }
+
+            val attributes = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build()
+
+            val floatTrack = createInitializedTrack(
+                attributes = attributes,
+                sampleRate = sampleRate,
+                encoding = AudioFormat.ENCODING_PCM_FLOAT,
+                bytesPerFrame = 4
+            )
+            val useFloat = floatTrack != null
+            val track = floatTrack ?: createInitializedTrack(
+                attributes = attributes,
+                sampleRate = sampleRate,
+                encoding = AudioFormat.ENCODING_PCM_16BIT,
+                bytesPerFrame = 2
+            ) ?: run {
+                abandonAudioFocus()
+                _playbackState.value = AudioPlaybackState.IDLE
+                throw IllegalStateException("AudioTrack failed to initialize for ${sampleRate}Hz")
+            }
+
+            activeTrack = track
+            try {
+                track.play()
+                _playbackState.value = AudioPlaybackState.PLAYING
+
+                val pcm16 = if (useFloat) null else ShortArray(samples.size) { idx ->
+                    val s = samples[idx]
+                    val clamped = if (s.isFinite()) s.coerceIn(-1f, 1f) else 0f
+                    (clamped * 32767f).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                }
+
+                val chunkSize = 2048
+                var offset = 0
+                while (offset < samples.size && !isStopped.get()) {
+                    if (isPaused.get()) {
+                        _playbackState.value = AudioPlaybackState.PAUSED
+                        delay(40L)
+                        continue
+                    }
+                    _playbackState.value = AudioPlaybackState.PLAYING
+                    val toWrite = minOf(chunkSize, samples.size - offset)
+                    val written = if (useFloat) {
+                        track.write(samples, offset, toWrite, AudioTrack.WRITE_BLOCKING)
+                    } else {
+                        track.write(pcm16!!, offset, toWrite)
+                    }
+                    if (written <= 0) break
+                    offset += written
+                }
+                if (!isStopped.get()) {
+                    runCatching {
+                        if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                            track.stop()
+                        }
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } finally {
+                runCatching { track.release() }
+                if (activeTrack === track) {
+                    activeTrack = null
+                }
+                runCatching { abandonAudioFocus() }
+                _playbackState.value = AudioPlaybackState.IDLE
+            }
         }
+    }
 
-        val minBuf = AudioTrack.getMinBufferSize(
-            sampleRate,
-            AudioFormat.CHANNEL_OUT_MONO,
-            AudioFormat.ENCODING_PCM_FLOAT
-        )
-        if (minBuf <= 0) {
-            throw IllegalArgumentException("Unsupported audio sample rate: $sampleRate Hz.")
-        }
-        if (!requestAudioFocus()) throw IllegalStateException("Audio focus could not be acquired.")
+    private fun createInitializedTrack(
+        attributes: AudioAttributes,
+        sampleRate: Int,
+        encoding: Int,
+        bytesPerFrame: Int
+    ): AudioTrack? {
+        return runCatching {
+            val queriedMin = AudioTrack.getMinBufferSize(
+                sampleRate,
+                AudioFormat.CHANNEL_OUT_MONO,
+                encoding
+            )
+            val fallbackBuf = (sampleRate / 5) * bytesPerFrame
+            val bufferSize = maxOf(queriedMin, fallbackBuf, 4096)
 
-        val attributes = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_MEDIA)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-            .build()
+            val format = AudioFormat.Builder()
+                .setSampleRate(sampleRate)
+                .setEncoding(encoding)
+                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                .build()
 
-        val format = AudioFormat.Builder()
-            .setSampleRate(sampleRate)
-            .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
-            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-            .build()
-
-        var track: AudioTrack? = null
-        try {
-            val createdTrack = AudioTrack.Builder()
+            val track = AudioTrack.Builder()
                 .setAudioAttributes(attributes)
                 .setAudioFormat(format)
-                .setBufferSizeInBytes(minBuf.coerceAtLeast(sampleRate / 5 * 4))
+                .setBufferSizeInBytes(bufferSize)
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
-            track = createdTrack
-            if (createdTrack.state != AudioTrack.STATE_INITIALIZED) {
-                throw IllegalStateException("AudioTrack could not be initialized.")
-            }
-            activeTrack = createdTrack
-            createdTrack.play()
-            _playbackState.value = AudioPlaybackState.PLAYING
 
-            val chunkSize = 2048
-            var offset = 0
-            while (offset < samples.size && !isStopped.get()) {
-                if (isPaused.get()) {
-                    _playbackState.value = AudioPlaybackState.PAUSED
-                    Thread.sleep(40L)
-                    continue
-                }
-                _playbackState.value = AudioPlaybackState.PLAYING
-                val toWrite = minOf(chunkSize, samples.size - offset)
-                val written = createdTrack.write(samples, offset, toWrite, AudioTrack.WRITE_BLOCKING)
-                if (written < 0) {
-                    throw IllegalStateException("AudioTrack write failed with code $written.")
-                }
-                offset += written
+            if (track.state == AudioTrack.STATE_INITIALIZED) {
+                track
+            } else {
+                runCatching { track.release() }
+                null
             }
-            if (!isStopped.get()) {
-                runCatching { createdTrack.stop() }
-            }
-        } catch (ce: CancellationException) {
-            throw ce
-        } finally {
-            track?.let { runCatching { it.release() } }
-            if (activeTrack === track) {
-                activeTrack = null
-            }
-            abandonAudioFocus()
-            _playbackState.value = AudioPlaybackState.IDLE
-        }
+        }.getOrNull()
     }
 
     fun pause() {

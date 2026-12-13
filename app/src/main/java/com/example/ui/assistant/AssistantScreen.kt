@@ -28,6 +28,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,9 +54,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
@@ -67,7 +69,6 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -90,15 +91,14 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -114,6 +114,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -166,7 +169,6 @@ fun AssistantScreen(
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
-    var hasPermanentSidebar by remember { mutableStateOf(false) }
     val strings = LocalAppStrings.current
 
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -178,9 +180,6 @@ fun AssistantScreen(
 
     LaunchedEffect(Unit) {
         viewModel.onScreenEntered()
-    }
-    LaunchedEffect(hasPermanentSidebar) {
-        if (hasPermanentSidebar) drawerState.close()
     }
 
     var showModelMenu by remember { mutableStateOf(false) }
@@ -201,34 +200,42 @@ fun AssistantScreen(
         ?: (activeProvider?.config?.displayName ?: strings.selectModel)
 
     val listState = rememberLazyListState()
-    var followLatest by remember(state.activeConversationId) { mutableStateOf(true) }
-    var autoScrolling by remember { mutableStateOf(false) }
-    val streamAlreadyPersisted = state.streamingDraft.isNotBlank() &&
-        messages.any { it.role == AIRole.ASSISTANT.name && it.content == state.streamingDraft }
-    val showStreamingItem = (state.streamingDraft.isNotBlank() && !streamAlreadyPersisted) ||
-        (state.isGenerating && state.streamingDraft.isBlank())
+    var autoFollowBottom by remember(state.activeConversationId) { mutableStateOf(true) }
+
     LaunchedEffect(listState) {
-        snapshotFlow {
-            val layout = listState.layoutInfo
-            val lastVisible = layout.visibleItemsInfo.lastOrNull()
-            val isAtBottom = layout.totalItemsCount == 0 ||
-                (lastVisible?.index == layout.totalItemsCount - 1 &&
-                    lastVisible.offset + lastVisible.size <= layout.viewportEndOffset + 48)
-            listState.isScrollInProgress to isAtBottom
-        }.collect { (scrolling, isAtBottom) ->
-            if (scrolling && !autoScrolling) {
-                followLatest = isAtBottom
-        }
+        snapshotFlow { listState.isScrollInProgress to listState.canScrollForward }
+            .collect { (isScrolling, canScrollForward) ->
+                if (isScrolling && canScrollForward) {
+                    autoFollowBottom = false
+                } else if (!isScrolling && !canScrollForward) {
+                    autoFollowBottom = true
+                }
+            }
+    }
+
+    val lastMsgId = messages.lastOrNull()?.id
+    LaunchedEffect(lastMsgId) {
+        val lastMsg = messages.lastOrNull() ?: return@LaunchedEffect
+        val targetIdx = listState.layoutInfo.totalItemsCount - 1
+        if (targetIdx < 0) return@LaunchedEffect
+        if (lastMsg.role == AIRole.USER.name) {
+            autoFollowBottom = true
+            listState.animateScrollToItem(targetIdx)
+        } else if (autoFollowBottom && !listState.isScrollInProgress) {
+            listState.scrollToItem(targetIdx)
         }
     }
-    LaunchedEffect(state.activeConversationId, messages.size, state.streamingDraft.length, state.isGenerating) {
-        if (!followLatest || listState.isScrollInProgress) return@LaunchedEffect
-        val itemCount = messages.size + if (showStreamingItem) 1 else 0
-        if (itemCount > 0) {
-            autoScrolling = true
-            listState.scrollToItem(itemCount - 1)
-            autoScrolling = false
-        }
+
+    LaunchedEffect(state.activeConversationId) {
+        snapshotFlow { (state.streamingDraft.length / 32) to autoFollowBottom }
+            .collect { (_, shouldFollow) ->
+                if (shouldFollow && !listState.isScrollInProgress && state.streamingDraft.isNotEmpty()) {
+                    val lastIdx = listState.layoutInfo.totalItemsCount - 1
+                    if (lastIdx >= 0) {
+                        listState.scrollToItem(lastIdx)
+                    }
+                }
+            }
     }
 
     val starterPrompts = strings.starterPrompts
@@ -421,20 +428,10 @@ fun AssistantScreen(
         }
     }
 
-    ModalNavigationDrawer(
-        gesturesEnabled = !hasPermanentSidebar,
-        drawerState = drawerState,
-        drawerContent = {
-            ModalDrawerSheet(
-                drawerContainerColor = Color(0xFF0A0F1D),
-                drawerContentColor = VoxWhite,
-                drawerShape = RoundedCornerShape(topEnd = 34.dp, bottomEnd = 34.dp)
-            ) {
-                SidebarPanelContent(
-                    onCloseIfDrawer = { scope.launch { drawerState.close() } }
-                )
-            }
-        }
+    @Composable
+    fun AssistantScaffoldContent(
+        showPermanentSidebar: Boolean,
+        isCompactHeight: Boolean
     ) {
         Scaffold(
             containerColor = VoxDeepBlack,
@@ -452,62 +449,59 @@ fun AssistantScreen(
                     modifier = Modifier.fillMaxSize()
                 )
 
-                AdaptiveContainer(
+                Row(
                     modifier = Modifier
                         .fillMaxSize()
                         .safeDrawingPadding()
-                ) { metrics ->
-                    val showPermanentSidebar = metrics.usePermanentSidebar
-                    SideEffect { hasPermanentSidebar = showPermanentSidebar }
-                    Row(modifier = Modifier.fillMaxSize()) {
-                        if (showPermanentSidebar) {
-                            LiquidGlassCard(
-                                shape = RoundedCornerShape(30.dp),
-                                tint = Color(0xFF0B1122),
-                                tintAlpha = 0.82f,
-                                highlightBorderAlpha = 0.22f,
-                                modifier = Modifier
-                                    .width(296.dp)
-                                    .fillMaxHeight()
-                                    .padding(start = 14.dp, top = 10.dp, bottom = 10.dp)
-                                    .testTag("assistant_permanent_sidebar")
-                            ) {
-                                SidebarPanelContent(onCloseIfDrawer = {})
-                            }
-                        }
-
-                        Box(
+                ) {
+                    if (showPermanentSidebar) {
+                        LiquidGlassCard(
+                            shape = RoundedCornerShape(30.dp),
+                            tint = Color(0xFF0B1122),
+                            tintAlpha = 0.82f,
+                            highlightBorderAlpha = 0.22f,
                             modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight(),
-                            contentAlignment = Alignment.TopCenter
+                                .width(296.dp)
+                                .fillMaxHeight()
+                                .padding(start = 14.dp, top = 10.dp, bottom = 10.dp)
+                                .testTag("assistant_permanent_sidebar")
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .widthIn(max = 820.dp)
-                            ) {
-                                // Top Bar: [ (=) ]  ModelName v  [ (sparkle-pen) ]
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(
-                                            horizontal = 16.dp,
-                                            vertical = if (metrics.isCompactHeight) 4.dp else 10.dp
-                                        ),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    if (!showPermanentSidebar) {
-                                        LiquidGlassCircleButton(
-                                            onClick = { scope.launch { drawerState.open() } },
-                                            contentDescription = strings.menuAndHistory,
-                                            modifier = Modifier.testTag("assistant_menu_button")
-                                        ) {
-                                            TwoLineMenuGlyph()
-                                        }
+                            SidebarPanelContent(onCloseIfDrawer = {})
+                        }
+                    }
 
-                                        Spacer(modifier = Modifier.width(12.dp))
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        contentAlignment = Alignment.TopCenter
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .widthIn(max = 820.dp)
+                        ) {
+                            // Top Bar: [ (=) ]  ModelName v  [ (sparkle-pen) ]
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(
+                                        horizontal = 16.dp,
+                                        vertical = if (isCompactHeight) 4.dp else 10.dp
+                                    ),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (!showPermanentSidebar) {
+                                    LiquidGlassCircleButton(
+                                        onClick = { scope.launch { drawerState.open() } },
+                                        contentDescription = strings.menuAndHistory,
+                                        modifier = Modifier.testTag("assistant_menu_button")
+                                    ) {
+                                        TwoLineMenuGlyph()
                                     }
+
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                }
 
                         // Model selector pill with iOS 27 spring press reaction
                         Box(modifier = Modifier.weight(1f)) {
@@ -637,8 +631,8 @@ fun AssistantScreen(
                                     Text(
                                         text = greeting,
                                         style = MaterialTheme.typography.headlineMedium.copy(
-                                            fontSize = if (metrics.isCompactHeight) 24.sp else 30.sp,
-                                            lineHeight = if (metrics.isCompactHeight) 30.sp else 36.sp,
+                                            fontSize = if (isCompactHeight) 24.sp else 30.sp,
+                                            lineHeight = if (isCompactHeight) 30.sp else 36.sp,
                                             fontWeight = FontWeight.Medium,
                                             fontFamily = VoxSansFamily
                                         ),
@@ -662,14 +656,14 @@ fun AssistantScreen(
                                     val isLastAssistant = !isUser && messages.lastOrNull { it.role == AIRole.ASSISTANT.name }?.id == msg.id
                                     val isSpeakingThis = ttsState.activeItemId == msg.id
                                     val pbState = if (isSpeakingThis) ttsState.playbackState else AudioPlaybackState.IDLE
-                                    val shouldGlideIn = remember(msg.id) { !initialKnownIds.contains(msg.id) }
+                                    val shouldGlideIn = remember(msg.id) { isUser && !initialKnownIds.contains(msg.id) }
 
                                     SmoothChatEntryContainer(
                                         glideIn = shouldGlideIn,
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .animateItem(
-                                                fadeInSpec = tween(360, easing = FastOutSlowInEasing),
+                                                fadeInSpec = if (isUser) tween(340, easing = FastOutSlowInEasing) else null,
                                                 placementSpec = spring(
                                                     dampingRatio = 0.85f,
                                                     stiffness = Spring.StiffnessMediumLow
@@ -677,43 +671,82 @@ fun AssistantScreen(
                                             )
                                     ) {
                                         if (isUser) {
-                                            // User message with selectable text and explicit actions
+                                            // User Message: Rounded Liquid Glass capsule with mouse text selection + touch long-press Edit / Copy menu
                                             Column(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 horizontalAlignment = Alignment.End
                                             ) {
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.End
-                                                ) {
-                                                    Box(modifier = Modifier.weight(1f, fill = false)) {
-                                                        val bubbleShape = RoundedCornerShape(28.dp)
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .widthIn(max = 580.dp)
-                                                                .clip(bubbleShape)
-                                                                .background(
-                                                                    Brush.verticalGradient(
-                                                                        listOf(
-                                                                            Color(0xB8212E4F),
-                                                                            Color(0xC2131B33)
-                                                                        )
+                                                Box {
+                                                    val bubbleShape = RoundedCornerShape(28.dp)
+                                                    var enableMouseSelection by remember(msg.id) { mutableStateOf(false) }
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .widthIn(max = 580.dp)
+                                                            .clip(bubbleShape)
+                                                            .background(
+                                                                Brush.verticalGradient(
+                                                                    listOf(
+                                                                        Color(0xB8212E4F),
+                                                                        Color(0xC2131B33)
                                                                     )
                                                                 )
-                                                                .border(
-                                                                    width = 1.dp,
-                                                                    brush = Brush.verticalGradient(
-                                                                        listOf(
-                                                                            VoxWhite.copy(alpha = 0.28f),
-                                                                            VoxWhite.copy(alpha = 0.08f)
-                                                                        )
-                                                                    ),
-                                                                    shape = bubbleShape
-                                                                )
-                                                                .padding(horizontal = 18.dp, vertical = 13.dp)
-                                                                .testTag("user_message_${msg.id}")
-                                                        ) {
+                                                            )
+                                                            .border(
+                                                                width = 1.dp,
+                                                                brush = Brush.verticalGradient(
+                                                                    listOf(
+                                                                        VoxWhite.copy(alpha = 0.28f),
+                                                                        VoxWhite.copy(alpha = 0.08f)
+                                                                    )
+                                                                ),
+                                                                shape = bubbleShape
+                                                            )
+                                                            .pointerInput(msg.id) {
+                                                                val touchSlop = viewConfiguration.touchSlop
+                                                                val longPressMs = viewConfiguration.longPressTimeoutMillis
+                                                                awaitEachGesture {
+                                                                    val firstEv = awaitPointerEvent(PointerEventPass.Initial)
+                                                                    val firstChange = firstEv.changes.firstOrNull() ?: return@awaitEachGesture
+                                                                    if (firstChange.type == androidx.compose.ui.input.pointer.PointerType.Mouse) {
+                                                                        enableMouseSelection = true
+                                                                        return@awaitEachGesture
+                                                                    }
+                                                                    if (firstEv.type != androidx.compose.ui.input.pointer.PointerEventType.Press) {
+                                                                        return@awaitEachGesture
+                                                                    }
+                                                                    enableMouseSelection = false
+                                                                    val startPos = firstChange.position
+                                                                    var triggeredLongPress = false
+                                                                    val finishedEarly = withTimeoutOrNull(longPressMs) {
+                                                                        while (true) {
+                                                                            val ev = awaitPointerEvent(PointerEventPass.Initial)
+                                                                            val ch = ev.changes.firstOrNull { it.id == firstChange.id } ?: ev.changes.firstOrNull()
+                                                                            if (ch == null || !ch.pressed) {
+                                                                                return@withTimeoutOrNull true
+                                                                            }
+                                                                            if ((ch.position - startPos).getDistance() > touchSlop) {
+                                                                                return@withTimeoutOrNull true
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                    if (finishedEarly == null) {
+                                                                        triggeredLongPress = true
+                                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                                        activeUserMessageMenuId = msg.id
+                                                                    }
+                                                                    if (triggeredLongPress) {
+                                                                        while (true) {
+                                                                            val ev = awaitPointerEvent(PointerEventPass.Initial)
+                                                                            ev.changes.forEach { it.consume() }
+                                                                            if (ev.changes.none { it.pressed }) break
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                            .padding(horizontal = 18.dp, vertical = 13.dp)
+                                                            .testTag("user_message_${msg.id}")
+                                                    ) {
+                                                        if (enableMouseSelection) {
                                                             SelectionContainer {
                                                                 Text(
                                                                     text = msg.content,
@@ -723,58 +756,68 @@ fun AssistantScreen(
                                                                     color = VoxWhite
                                                                 )
                                                             }
+                                                        } else {
+                                                            Text(
+                                                                text = msg.content,
+                                                                style = MaterialTheme.typography.bodyLarge.copy(
+                                                                    fontFamily = VoxSansFamily
+                                                                ),
+                                                                color = VoxWhite
+                                                            )
                                                         }
                                                     }
 
-                                                    Box {
-                                                        IconButton(
-                                                            onClick = { activeUserMessageMenuId = msg.id },
-                                                            modifier = Modifier.testTag("user_message_actions_${msg.id}")
-                                                        ) {
-                                                            Icon(
-                                                                imageVector = Icons.Rounded.MoreVert,
-                                                                contentDescription = strings.messageActions,
-                                                                tint = VoxTextSecondary
-                                                            )
-                                                        }
-                                                        DropdownMenu(
-                                                            expanded = activeUserMessageMenuId == msg.id,
-                                                            onDismissRequest = { activeUserMessageMenuId = null },
-                                                            containerColor = Color(0xEE10172A),
-                                                            border = BorderStroke(1.dp, VoxWhite.copy(alpha = 0.20f)),
-                                                            shape = RoundedCornerShape(24.dp)
-                                                        ) {
-                                                            DropdownMenuItem(
-                                                                text = {
-                                                                    Text(
-                                                                        text = strings.editAction,
-                                                                        color = VoxWhite,
-                                                                        fontFamily = VoxSansFamily,
-                                                                        fontWeight = FontWeight.Medium
-                                                                    )
-                                                                },
-                                                                onClick = {
-                                                                    activeUserMessageMenuId = null
-                                                                    viewModel.startEditingMessage(msg)
-                                                                },
-                                                                modifier = Modifier.testTag("edit_message_action")
-                                                            )
-                                                            DropdownMenuItem(
-                                                                text = {
-                                                                    Text(
-                                                                        text = strings.copyAction,
-                                                                        color = VoxWhite,
-                                                                        fontFamily = VoxSansFamily,
-                                                                        fontWeight = FontWeight.Medium
-                                                                    )
-                                                                },
-                                                                onClick = {
-                                                                    activeUserMessageMenuId = null
-                                                                    clipboard.setText(AnnotatedString(msg.content))
-                                                                },
-                                                                modifier = Modifier.testTag("copy_message_action")
-                                                            )
-                                                        }
+                                                    DropdownMenu(
+                                                        expanded = activeUserMessageMenuId == msg.id,
+                                                        onDismissRequest = { activeUserMessageMenuId = null },
+                                                        containerColor = Color(0xEE10172A),
+                                                        border = BorderStroke(1.dp, VoxWhite.copy(alpha = 0.20f)),
+                                                        shape = RoundedCornerShape(24.dp)
+                                                    ) {
+                                                        DropdownMenuItem(
+                                                            text = {
+                                                                Text(
+                                                                    text = strings.editAction,
+                                                                    color = VoxWhite,
+                                                                    fontFamily = VoxSansFamily,
+                                                                    fontWeight = FontWeight.Medium
+                                                                )
+                                                            },
+                                                            leadingIcon = {
+                                                                Icon(
+                                                                    imageVector = Icons.Outlined.Edit,
+                                                                    contentDescription = null,
+                                                                    tint = VoxBlueAccentBright
+                                                                )
+                                                            },
+                                                            onClick = {
+                                                                activeUserMessageMenuId = null
+                                                                viewModel.startEditingMessage(msg)
+                                                            },
+                                                            modifier = Modifier.testTag("edit_message_action")
+                                                        )
+                                                        DropdownMenuItem(
+                                                            text = {
+                                                                Text(
+                                                                    text = strings.copyAction,
+                                                                    color = VoxWhite,
+                                                                    fontFamily = VoxSansFamily,
+                                                                    fontWeight = FontWeight.Medium
+                                                                )
+                                                            },
+                                                            leadingIcon = {
+                                                                Icon(
+                                                                    imageVector = Icons.Rounded.ContentCopy,
+                                                                    contentDescription = null,
+                                                                    tint = VoxTextSecondary
+                                                                )
+                                                            },
+                                                            onClick = {
+                                                                activeUserMessageMenuId = null
+                                                                clipboard.setText(AnnotatedString(msg.content))
+                                                            },
+                                                            modifier = Modifier.testTag("copy_message_action")
+                                                        )
                                                     }
                                                 }
                                             }
@@ -786,12 +829,10 @@ fun AssistantScreen(
                                                     .padding(horizontal = 4.dp, vertical = 2.dp),
                                                 horizontalAlignment = Alignment.Start
                                             ) {
-                                                SelectionContainer {
-                                                    MarkdownText(
-                                                        markdown = msg.content,
-                                                        modifier = Modifier.fillMaxWidth()
-                                                    )
-                                                }
+                                                MarkdownText(
+                                                    markdown = msg.content,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
                                                 Spacer(modifier = Modifier.height(8.dp))
                                                 Row(
                                                     verticalAlignment = Alignment.CenterVertically,
@@ -871,7 +912,9 @@ fun AssistantScreen(
                                     }
                                 }
 
-                                if (showStreamingItem) {
+                                val showStreamingSlot = (state.streamingDraft.isNotBlank() || state.isGenerating) &&
+                                    (state.streamingMessageId == null || messages.none { it.id == state.streamingMessageId })
+                                if (showStreamingSlot) {
                                     item(key = "streaming_draft") {
                                         // NO background box for streaming AI response + smooth out-of-darkness reveal
                                         Column(
@@ -1251,10 +1294,44 @@ fun AssistantScreen(
                             }
                         }
                     }
-                            }
-                        }
+                }
+            }
+        }
+    }
+    }
+    }
+
+    AdaptiveContainer(modifier = Modifier.fillMaxSize()) { metrics ->
+        val showPermanentSidebar = metrics.usePermanentSidebar
+        LaunchedEffect(showPermanentSidebar) {
+            if (showPermanentSidebar && drawerState.isOpen) {
+                drawerState.close()
+            }
+        }
+        if (showPermanentSidebar) {
+            AssistantScaffoldContent(
+                showPermanentSidebar = true,
+                isCompactHeight = metrics.isCompactHeight
+            )
+        } else {
+            ModalNavigationDrawer(
+                drawerState = drawerState,
+                drawerContent = {
+                    ModalDrawerSheet(
+                        drawerContainerColor = Color(0xFF0A0F1D),
+                        drawerContentColor = VoxWhite,
+                        drawerShape = RoundedCornerShape(topEnd = 34.dp, bottomEnd = 34.dp)
+                    ) {
+                        SidebarPanelContent(
+                            onCloseIfDrawer = { scope.launch { drawerState.close() } }
+                        )
                     }
                 }
+            ) {
+                AssistantScaffoldContent(
+                    showPermanentSidebar = false,
+                    isCompactHeight = metrics.isCompactHeight
+                )
             }
         }
     }
@@ -1424,12 +1501,17 @@ private fun LiquidGlass3DBlueWaveBackdrop(
         animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing),
         label = "dots_alpha"
     )
+    val activeGlowAlpha by animateFloatAsState(
+        targetValue = if (isActive) 0.42f else 0.28f,
+        animationSpec = tween(durationMillis = 500, easing = FastOutSlowInEasing),
+        label = "backdrop_glow_alpha"
+    )
     val infiniteTransition = rememberInfiniteTransition(label = "glass_3d_wave")
     val phase by infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = (2f * PI).toFloat(),
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (isActive) 6500 else 11500, easing = LinearEasing),
+            animation = tween(durationMillis = 10000, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "wave_3d_phase"
@@ -1456,7 +1538,7 @@ private fun LiquidGlass3DBlueWaveBackdrop(
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    Color(0xFF122C7A).copy(alpha = if (isActive) 0.42f else 0.28f),
+                    Color(0xFF122C7A).copy(alpha = activeGlowAlpha),
                     Color.Transparent
                 ),
                 center = Offset(w * 0.62f, h * 0.86f),

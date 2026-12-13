@@ -5,6 +5,7 @@ import com.example.data.audio.AudioPlayer
 import com.example.data.local.AppSettingsStore
 import com.example.data.local.VoiceSelectionMode
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -20,8 +21,7 @@ import java.util.concurrent.ConcurrentLinkedQueue
 data class TtsQueueRequest(
     val itemId: String,
     val text: String,
-    val preferredLanguageCode: String? = null,
-    val modelOverride: VoiceModelId? = null
+    val preferredLanguageCode: String? = null // "ru" or "en", or null to auto-detect
 )
 
 data class TtsUiState(
@@ -42,12 +42,25 @@ class TtsManager(
     private val audioPlayer: AudioPlayer,
     private val settingsStore: AppSettingsStore
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val queue = ConcurrentLinkedQueue<TtsQueueRequest>()
-    private var workerJob: Job? = null
-
     private val _uiState = MutableStateFlow(TtsUiState())
     val uiState: StateFlow<TtsUiState> = _uiState.asStateFlow()
+
+    private val exceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        if (throwable !is CancellationException) {
+            _uiState.update {
+                it.copy(
+                    activeItemId = null,
+                    isSynthesizing = false,
+                    playbackState = AudioPlaybackState.IDLE,
+                    lastError = throwable.message ?: "Offline speech playback failed"
+                )
+            }
+        }
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + exceptionHandler)
+    private val queue = ConcurrentLinkedQueue<TtsQueueRequest>()
+    private var workerJob: Job? = null
 
     init {
         scope.launch {
@@ -57,25 +70,15 @@ class TtsManager(
         }
     }
 
-    fun speakImmediate(
-        itemId: String,
-        text: String,
-        preferredLanguageCode: String? = null,
-        modelOverride: VoiceModelId? = null
-    ) {
+    fun speakImmediate(itemId: String, text: String, preferredLanguageCode: String? = null) {
         stop()
-        enqueue(itemId, text, preferredLanguageCode, modelOverride)
+        enqueue(itemId, text, preferredLanguageCode)
     }
 
-    fun enqueue(
-        itemId: String,
-        text: String,
-        preferredLanguageCode: String? = null,
-        modelOverride: VoiceModelId? = null
-    ) {
+    fun enqueue(itemId: String, text: String, preferredLanguageCode: String? = null) {
         val clean = sanitizeForSpeech(text)
         if (clean.isBlank()) return
-        queue.add(TtsQueueRequest(itemId, clean, preferredLanguageCode, modelOverride))
+        queue.add(TtsQueueRequest(itemId, clean, preferredLanguageCode))
         if (workerJob?.isActive != true) {
             startQueueWorker()
         }
@@ -111,22 +114,8 @@ class TtsManager(
         workerJob = scope.launch {
             while (true) {
                 val next = queue.poll() ?: break
-                val snap = try {
-                    settingsStore.settingsFlow.first()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    _uiState.update {
-                        it.copy(
-                            activeItemId = null,
-                            isSynthesizing = false,
-                            lastError = e.message ?: "Unable to load voice settings."
-                        )
-                    }
-                    break
-                }
-                val targetModel = next.modelOverride
-                    ?: resolveModel(next.text, next.preferredLanguageCode, snap.voiceSelectionMode)
+                val snap = settingsStore.settingsFlow.first()
+                val targetModel = resolveModel(next.text, next.preferredLanguageCode, snap.voiceSelectionMode)
 
                 _uiState.update {
                     it.copy(
@@ -143,10 +132,10 @@ class TtsManager(
                         text = next.text,
                         speed = snap.speechSpeed
                     )
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Result.failure(e)
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    Result.failure(t)
                 }
 
                 _uiState.update { it.copy(isSynthesizing = false) }
@@ -155,25 +144,19 @@ class TtsManager(
                     onSuccess = { audio ->
                         try {
                             audioPlayer.play(audio.samples, audio.sampleRate)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (t: Throwable) {
                             _uiState.update {
                                 it.copy(
-                                    playbackState = AudioPlaybackState.IDLE,
-                                    lastError = e.message ?: "Audio playback failed"
+                                    lastError = t.message ?: "Audio playback failed",
+                                    missingModelForLanguage = null
                                 )
                             }
                         }
                     },
                     onFailure = { err ->
-                        val isMissing = try {
-                            voiceModelRepository.getVerifiedPathsOrNull(targetModel) == null
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            false
-                        }
+                        val isMissing = voiceModelRepository.getVerifiedPathsOrNull(targetModel) == null
                         _uiState.update {
                             it.copy(
                                 lastError = err.message ?: "Offline speech synthesis failed",
@@ -215,8 +198,11 @@ class TtsManager(
 
     private fun sanitizeForSpeech(raw: String): String {
         return raw
-            .replace(Regex("```[\\s\\S]*?```"), " code block omitted. ")
-            .replace(Regex("[`*_#>]"), "")
+            .replace(Regex("```[\\s\\S]*?```"), " ")
+            .replace(Regex("~~~[\\s\\S]*?~~~"), " ")
+            .replace(Regex("!\\[([^\\]]*)]\\([^)]*\\)"), "$1")
+            .replace(Regex("\\[([^\\]]+)]\\([^)]*\\)"), "$1")
+            .replace(Regex("[`*_#>~|]"), "")
             .replace(Regex("\\s+"), " ")
             .trim()
     }

@@ -10,6 +10,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "conversations")
@@ -56,6 +58,28 @@ data class CustomProviderEntity(
     val baseUrl: String,
     val protocol: String,
     val customHeadersJson: String,
+    val createdAt: Long
+)
+
+@Entity(tableName = "smart_prompts")
+data class SmartPromptEntity(
+    @PrimaryKey val id: String,
+    val actionKey: String,
+    val title: String,
+    val promptText: String,
+    val defaultPromptText: String,
+    val isBuiltIn: Boolean,
+    val sortOrder: Int,
+    val updatedAt: Long
+)
+
+@Entity(tableName = "agent_reminders")
+data class AgentReminderEntity(
+    @PrimaryKey val id: String,
+    val requestCode: Int,
+    val title: String,
+    val triggerAtMillis: Long,
+    val status: String,
     val createdAt: Long
 )
 
@@ -119,32 +143,126 @@ interface CustomProviderDao {
     suspend fun deleteById(id: String)
 }
 
+@Dao
+interface SmartPromptDao {
+    @Query("SELECT * FROM smart_prompts ORDER BY sortOrder ASC, updatedAt ASC")
+    fun observeAll(): Flow<List<SmartPromptEntity>>
+
+    @Query("SELECT * FROM smart_prompts ORDER BY sortOrder ASC, updatedAt ASC")
+    suspend fun getAll(): List<SmartPromptEntity>
+
+    @Query("SELECT * FROM smart_prompts WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): SmartPromptEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(prompts: List<SmartPromptEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(prompt: SmartPromptEntity)
+
+    @Query("DELETE FROM smart_prompts WHERE id = :id AND isBuiltIn = 0")
+    suspend fun deleteCustom(id: String)
+}
+
+@Dao
+interface AgentReminderDao {
+    @Query("SELECT * FROM agent_reminders ORDER BY triggerAtMillis ASC")
+    fun observeAll(): Flow<List<AgentReminderEntity>>
+
+    @Query("SELECT * FROM agent_reminders WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): AgentReminderEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(reminder: AgentReminderEntity)
+
+    @Query("UPDATE agent_reminders SET status = :status WHERE id = :id")
+    suspend fun updateStatus(id: String, status: String)
+
+    @Query("DELETE FROM agent_reminders WHERE id = :id")
+    suspend fun deleteById(id: String)
+}
+
 @Database(
     entities = [
         ConversationEntity::class,
         ChatMessageEntity::class,
         CachedModelEntity::class,
-        CustomProviderEntity::class
+        CustomProviderEntity::class,
+        SmartPromptEntity::class,
+        AgentReminderEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class VoxDatabase : RoomDatabase() {
     abstract fun conversationDao(): ConversationDao
     abstract fun cachedModelDao(): CachedModelDao
     abstract fun customProviderDao(): CustomProviderDao
+    abstract fun smartPromptDao(): SmartPromptDao
+    abstract fun agentReminderDao(): AgentReminderDao
 
     companion object {
         @Volatile
         private var INSTANCE: VoxDatabase? = null
 
+        @Volatile
+        private var instanceAppIdentity: Int = 0
+
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS smart_prompts (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        actionKey TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        promptText TEXT NOT NULL,
+                        defaultPromptText TEXT NOT NULL,
+                        isBuiltIn INTEGER NOT NULL,
+                        sortOrder INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS agent_reminders (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        requestCode INTEGER NOT NULL,
+                        title TEXT NOT NULL,
+                        triggerAtMillis INTEGER NOT NULL,
+                        status TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): VoxDatabase {
-            return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: Room.databaseBuilder(
-                    context.applicationContext,
-                    VoxDatabase::class.java,
-                    "vox_app.db"
-                ).build().also { INSTANCE = it }
+            val appCtx = context.applicationContext ?: context
+            val identity = System.identityHashCode(appCtx)
+            val existing = INSTANCE
+            if (existing != null && instanceAppIdentity == identity) {
+                return existing
+            }
+            return synchronized(this) {
+                val current = INSTANCE
+                if (current != null && instanceAppIdentity == identity) {
+                    current
+                } else {
+                    Room.databaseBuilder(
+                        appCtx,
+                        VoxDatabase::class.java,
+                        "vox_app.db"
+                    )
+                        .addMigrations(MIGRATION_1_2)
+                        .build()
+                        .also {
+                            INSTANCE = it
+                            instanceAppIdentity = identity
+                        }
+                }
             }
         }
     }

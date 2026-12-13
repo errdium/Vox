@@ -1,10 +1,21 @@
 package com.example
 
 import android.app.Application
+import com.example.agent.AgentExecutor
+import com.example.agent.AgentPlanner
+import com.example.agent.AgentToolRegistry
+import com.example.agent.tools.AlarmTool
+import com.example.agent.tools.AppLauncherTool
+import com.example.agent.tools.CalendarTool
+import com.example.agent.tools.DateTimeTool
+import com.example.agent.tools.SettingsTool
+import com.example.agent.tools.StopwatchTool
+import com.example.agent.tools.TimerTool
 import com.example.data.audio.AudioPlayer
 import com.example.data.audio.SpeechRecognizerHelper
 import com.example.data.credentials.SecureCredentialStore
 import com.example.data.local.AppSettingsStore
+import com.example.data.local.SmartPromptRepository
 import com.example.data.local.VoxDatabase
 import com.example.data.models.ModelDiscovery
 import com.example.data.models.ModelRepository
@@ -13,6 +24,7 @@ import com.example.data.tts.PiperTtsEngine
 import com.example.data.tts.TtsManager
 import com.example.data.tts.VoiceModelRepository
 import com.example.domain.ai.AIProviderManager
+import com.example.keyboard.SmartAiController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -123,6 +135,41 @@ class AppContainer(application: Application) {
 
     val speechRecognizerHelper: SpeechRecognizerHelper by lazy {
         SpeechRecognizerHelper(application)
+    }
+
+    // Kara Agent module
+    val timerTool: TimerTool by lazy { TimerTool(application) }
+    val stopwatchTool: StopwatchTool by lazy { StopwatchTool(application) }
+    val alarmTool: AlarmTool by lazy { AlarmTool(application) }
+    val calendarTool: CalendarTool by lazy { CalendarTool(application, database.agentReminderDao()) }
+    val appLauncherTool: AppLauncherTool by lazy { AppLauncherTool(application) }
+    val settingsTool: SettingsTool by lazy { SettingsTool(application) }
+    val dateTimeTool: DateTimeTool by lazy { DateTimeTool() }
+    val agentToolRegistry: AgentToolRegistry by lazy { AgentToolRegistry() }
+    val agentPlanner: AgentPlanner by lazy { AgentPlanner(aiProviderManager, agentToolRegistry) }
+    val agentExecutor: AgentExecutor by lazy {
+        AgentExecutor(
+            timerTool = timerTool,
+            stopwatchTool = stopwatchTool,
+            alarmTool = alarmTool,
+            calendarTool = calendarTool,
+            appLauncherTool = appLauncherTool,
+            settingsTool = settingsTool,
+            dateTimeTool = dateTimeTool
+        )
+    }
+
+    // Kara Keyboard module
+    val smartPromptRepository: SmartPromptRepository by lazy {
+        SmartPromptRepository(database.smartPromptDao())
+    }
+    val smartAiController: SmartAiController by lazy {
+        SmartAiController(
+            aiProviderManager = aiProviderManager,
+            promptRepository = smartPromptRepository,
+            settingsStore = settingsStore,
+            translationManager = translationManager
+        )
     }
 }
 

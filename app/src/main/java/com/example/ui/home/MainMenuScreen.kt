@@ -28,6 +28,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -69,14 +71,16 @@ import com.example.ui.theme.rememberLiquidGlassPressState
 
 /**
  * Kara Main Menu:
- * - Portrait compact: three stacked rounded Liquid Glass pill buttons.
- * - Tablet & Landscape: spacious 3-column Liquid Glass card layout adapting to screen proportions.
+ * - Portrait compact: three large rounded Liquid Glass pill buttons + Agent & Keyboard quick modules.
+ * - Tablet & Landscape: spacious 3-column Liquid Glass card row + 2-column Agent & Keyboard row.
  */
 @Composable
 fun MainMenuScreen(
     onOpenInstantTranslate: () -> Unit,
     onOpenAiChat: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onOpenAgent: () -> Unit = {},
+    onOpenKeyboardSettings: () -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
     Scaffold(
@@ -134,9 +138,9 @@ fun MainMenuScreen(
                                 color = VoxTextSecondary
                             )
 
-                            Spacer(modifier = Modifier.height(if (metrics.isCompactHeight) 16.dp else 32.dp))
+                            Spacer(modifier = Modifier.height(if (metrics.isCompactHeight) 16.dp else 28.dp))
 
-                            val cardHeight = if (metrics.isCompactHeight) 162.dp else 220.dp
+                            val cardHeight = if (metrics.isCompactHeight) 148.dp else 196.dp
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -194,6 +198,45 @@ fun MainMenuScreen(
                                         .testTag("menu_settings_button")
                                 )
                             }
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                            ) {
+                                MainMenuPillButton(
+                                    title = strings.menuAgent,
+                                    subtitle = strings.menuAgentSub,
+                                    icon = Icons.Rounded.Bolt,
+                                    brush = Brush.horizontalGradient(
+                                        colors = listOf(Color(0xFF1A2D5C).copy(alpha = 0.90f), Color(0xFF101C3D).copy(alpha = 0.94f))
+                                    ),
+                                    badgeColor = VoxWhite.copy(alpha = 0.18f),
+                                    iconTint = VoxWhite,
+                                    onClick = onOpenAgent,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(if (metrics.isCompactHeight) 74.dp else 84.dp)
+                                        .testTag("menu_agent_button")
+                                )
+
+                                MainMenuPillButton(
+                                    title = strings.menuKeyboard,
+                                    subtitle = strings.menuKeyboardSub,
+                                    icon = Icons.Rounded.Keyboard,
+                                    brush = Brush.horizontalGradient(
+                                        colors = listOf(Color(0xFF19223A).copy(alpha = 0.88f), Color(0xFF101627).copy(alpha = 0.92f))
+                                    ),
+                                    badgeColor = VoxWhite.copy(alpha = 0.14f),
+                                    iconTint = VoxWhite,
+                                    onClick = onOpenKeyboardSettings,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(if (metrics.isCompactHeight) 74.dp else 84.dp)
+                                        .testTag("menu_keyboard_button")
+                                )
+                            }
                         }
                     } else {
                         Column(
@@ -223,13 +266,13 @@ fun MainMenuScreen(
                                 color = VoxTextSecondary
                             )
 
-                            Spacer(modifier = Modifier.height(26.dp))
+                            Spacer(modifier = Modifier.height(22.dp))
 
                             Column(
                                 modifier = Modifier
                                     .weight(1f, fill = false)
                                     .fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically)
+                                verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)
                             ) {
                                 MainMenuPillButton(
                                     title = strings.menuInstantTranslate,
@@ -242,7 +285,7 @@ fun MainMenuScreen(
                                     iconTint = VoxWhite,
                                     onClick = onOpenInstantTranslate,
                                     modifier = Modifier
-                                        .height(92.dp)
+                                        .height(86.dp)
                                         .testTag("menu_instant_translate_button")
                                 )
 
@@ -257,7 +300,7 @@ fun MainMenuScreen(
                                     iconTint = VoxWhite,
                                     onClick = onOpenAiChat,
                                     modifier = Modifier
-                                        .height(92.dp)
+                                        .height(86.dp)
                                         .testTag("menu_ai_chat_button")
                                 )
 
@@ -272,8 +315,38 @@ fun MainMenuScreen(
                                     iconTint = VoxWhite,
                                     onClick = onOpenSettings,
                                     modifier = Modifier
-                                        .height(92.dp)
+                                        .height(86.dp)
                                         .testTag("menu_settings_button")
+                                )
+
+                                MainMenuPillButton(
+                                    title = strings.menuAgent,
+                                    subtitle = strings.menuAgentSub,
+                                    icon = Icons.Rounded.Bolt,
+                                    brush = Brush.horizontalGradient(
+                                        colors = listOf(Color(0xFF1A2D5C).copy(alpha = 0.88f), Color(0xFF101C3D).copy(alpha = 0.92f))
+                                    ),
+                                    badgeColor = VoxWhite.copy(alpha = 0.18f),
+                                    iconTint = VoxWhite,
+                                    onClick = onOpenAgent,
+                                    modifier = Modifier
+                                        .height(78.dp)
+                                        .testTag("menu_agent_button")
+                                )
+
+                                MainMenuPillButton(
+                                    title = strings.menuKeyboard,
+                                    subtitle = strings.menuKeyboardSub,
+                                    icon = Icons.Rounded.Keyboard,
+                                    brush = Brush.horizontalGradient(
+                                        colors = listOf(Color(0xFF19223A).copy(alpha = 0.86f), Color(0xFF101627).copy(alpha = 0.90f))
+                                    ),
+                                    badgeColor = VoxWhite.copy(alpha = 0.14f),
+                                    iconTint = VoxWhite,
+                                    onClick = onOpenKeyboardSettings,
+                                    modifier = Modifier
+                                        .height(78.dp)
+                                        .testTag("menu_keyboard_button")
                                 )
                             }
 

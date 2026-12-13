@@ -30,4 +30,13 @@ sealed interface VoxRoute {
     data class ModelManager(
         val providerId: String
     ) : VoxRoute
+
+    @Serializable
+    data object Agent : VoxRoute
+
+    @Serializable
+    data object KeyboardSettings : VoxRoute
+
+    @Serializable
+    data object SmartAiPrompts : VoxRoute
 }

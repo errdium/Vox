@@ -18,4 +18,8 @@
     <string name="fetch_models">FETCH MODELS</string>
     <string name="enter_model_manually">ENTER MODEL ID MANUALLY</string>
     <string name="voice_models_title">Голосовые модели (Piper TTS)</string>
+    <string name="kara_agent_title">Kara Агент</string>
+    <string name="kara_keyboard_name">Kara Keyboard</string>
+    <string name="kara_subtype_en">English (QWERTY)</string>
+    <string name="kara_subtype_ru">Русский (ЙЦУКЕН)</string>
 </resources>

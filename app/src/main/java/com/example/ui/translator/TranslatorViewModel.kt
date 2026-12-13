@@ -143,6 +143,9 @@ class TranslatorViewModel(
             _uiState.update { it.copy(isPaused = true) }
             return
         }
+        if (ttsManager.uiState.value.playbackState != AudioPlaybackState.IDLE) {
+            ttsManager.stop()
+        }
         _uiState.update { it.copy(isPaused = false, errorMessage = null, partialTranscript = "") }
         speechRecognizerHelper.startListening(
             languageTag = state.sourceLanguage.bcp47Tag,
@@ -154,7 +157,7 @@ class TranslatorViewModel(
                 translateAndAddSegment(finalText, speakResult = state.selectedMode != TranslatorMode.TEXT_ONLY)
             },
             onError = { errMsg ->
-                _uiState.update { it.copy(errorMessage = errMsg) }
+                _uiState.update { it.copy(errorMessage = errMsg, isPaused = true) }
             }
         )
     }

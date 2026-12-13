@@ -58,15 +58,19 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhoneInTalk
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -79,6 +83,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -131,7 +138,8 @@ fun RealtimeTranslationScreen(
     initialTextOnly: Boolean,
     onBack: () -> Unit,
     onOpenResultsExpanded: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onOpenConversation: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val strings = LocalAppStrings.current
@@ -171,8 +179,7 @@ fun RealtimeTranslationScreen(
         }
     }
 
-    val isMicOff = !state.isListening || ttsState.playbackState == AudioPlaybackState.PAUSED
-    val isMicPaused = state.isPaused || ttsState.playbackState == AudioPlaybackState.PAUSED
+    val isMicOff = !state.isListening
     val isAudioActive = state.isListening ||
         ttsState.playbackState == AudioPlaybackState.PLAYING ||
         ttsState.isSynthesizing
@@ -182,17 +189,34 @@ fun RealtimeTranslationScreen(
         state.isTranslating -> strings.translating
         ttsState.isSynthesizing -> strings.synthesizingPiper
         ttsState.playbackState == AudioPlaybackState.PLAYING -> strings.playingOnThisDevice
-        isMicPaused -> strings.micOff
-        state.segments.isNotEmpty() -> strings.playingOnThisDevice
+        state.isPaused || state.selectedMode == TranslatorMode.TEXT_ONLY -> strings.micOff
         else -> strings.readyToTranslate
     }
 
     val onPauseResumeClick: () -> Unit = {
-        when {
-            ttsState.playbackState == AudioPlaybackState.PAUSED -> viewModel.togglePauseOrResume()
-            ttsState.playbackState == AudioPlaybackState.PLAYING || state.isListening ->
-                viewModel.pauseOrMuteMic()
-            else -> triggerMicListening()
+        if (state.isListening) {
+            viewModel.pauseOrMuteMic()
+        } else {
+            triggerMicListening()
+        }
+    }
+
+    val onSelectMode: (TranslatorMode) -> Unit = { mode ->
+        when (mode) {
+            TranslatorMode.SPEAK -> {
+                viewModel.selectMode(TranslatorMode.SPEAK)
+            }
+            TranslatorMode.TEXT_ONLY -> {
+                if (state.isListening) {
+                    viewModel.pauseOrMuteMic()
+                }
+                viewModel.selectMode(TranslatorMode.TEXT_ONLY)
+            }
+            TranslatorMode.CONVERSATION -> {
+                viewModel.stopAll()
+                viewModel.selectMode(TranslatorMode.CONVERSATION)
+                onOpenConversation()
+            }
         }
     }
 
@@ -356,13 +380,14 @@ fun RealtimeTranslationScreen(
 
                                     TranslatorBottomDock(
                                         statusText = statusLine,
+                                        selectedMode = state.selectedMode,
                                         isListening = state.isListening,
                                         isAudioActive = isAudioActive,
                                         rmsLevel = state.rmsLevel,
                                         isPaused = isMicOff,
                                         textOnlyMode = state.selectedMode == TranslatorMode.TEXT_ONLY,
                                         standaloneCard = true,
-                                        onSpeakClick = onBack,
+                                        onSelectMode = onSelectMode,
                                         onToggleKeyboard = { viewModel.toggleTextInputBar() },
                                         onPauseResumeClick = onPauseResumeClick
                                     )
@@ -407,13 +432,14 @@ fun RealtimeTranslationScreen(
 
                             TranslatorBottomDock(
                                 statusText = statusLine,
+                                selectedMode = state.selectedMode,
                                 isListening = state.isListening,
                                 isAudioActive = isAudioActive,
                                 rmsLevel = state.rmsLevel,
                                 isPaused = isMicOff,
                                 textOnlyMode = state.selectedMode == TranslatorMode.TEXT_ONLY,
                                 standaloneCard = false,
-                                onSpeakClick = onBack,
+                                onSelectMode = onSelectMode,
                                 onToggleKeyboard = { viewModel.toggleTextInputBar() },
                                 onPauseResumeClick = onPauseResumeClick
                             )
@@ -748,17 +774,19 @@ fun ProximityInstructionCard(
 @Composable
 fun TranslatorBottomDock(
     statusText: String,
+    selectedMode: TranslatorMode = TranslatorMode.SPEAK,
     isListening: Boolean,
     isAudioActive: Boolean,
     rmsLevel: Float = 0f,
     isPaused: Boolean,
     textOnlyMode: Boolean,
     standaloneCard: Boolean = false,
-    onSpeakClick: () -> Unit,
+    onSelectMode: (TranslatorMode) -> Unit = {},
     onToggleKeyboard: () -> Unit,
     onPauseResumeClick: () -> Unit
 ) {
     val strings = LocalAppStrings.current
+    var showModeMenu by remember { mutableStateOf(false) }
     val activeGlow = isListening || isAudioActive
     val speakingStrength by animateFloatAsState(
         targetValue = when {
@@ -1015,56 +1043,118 @@ fun TranslatorBottomDock(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        LiquidGlassPillButton(
-                            onClick = if (textOnlyMode) onToggleKeyboard else onSpeakClick,
-                            shape = CircleShape,
-                            containerColor = if (isListening) VoxBlueAccent else Color(0xFF060912),
-                            contentColor = VoxWhite,
-                            modifier = Modifier
-                                .weight(1.5f)
-                                .height(54.dp)
-                                .testTag("speak_action_button")
-                        ) {
-                            Icon(
-                                imageVector = if (textOnlyMode) Icons.Rounded.Keyboard else Icons.Rounded.PhoneInTalk,
-                                contentDescription = null,
-                                tint = VoxWhite,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = when {
-                                    textOnlyMode -> strings.textLabel
-                                    isListening -> strings.listening
-                                    else -> strings.modeSpeak
-                                },
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 16.sp,
-                                    fontFamily = VoxSansFamily
-                                ),
-                                color = VoxWhite,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        if (!textOnlyMode) {
-                            LiquidGlassCircleButton(
-                                onClick = onToggleKeyboard,
-                                contentDescription = strings.enterTextHint,
-                                size = 54.dp,
-                                glassColor = VoxDarkGrayElevated,
-                                glassAlpha = 0.85f,
-                                modifier = Modifier.testTag("toggle_text_input_button")
+                        Box(modifier = Modifier.weight(1.5f)) {
+                            LiquidGlassPillButton(
+                                onClick = { showModeMenu = true },
+                                shape = CircleShape,
+                                containerColor = Color(0xFF060912),
+                                contentColor = VoxWhite,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(54.dp)
+                                    .testTag("speak_action_button")
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Keyboard,
+                                    imageVector = when (selectedMode) {
+                                        TranslatorMode.SPEAK -> Icons.Rounded.PhoneInTalk
+                                        TranslatorMode.CONVERSATION -> Icons.Rounded.RecordVoiceOver
+                                        TranslatorMode.TEXT_ONLY -> Icons.Rounded.Keyboard
+                                    },
                                     contentDescription = null,
                                     tint = VoxWhite,
                                     modifier = Modifier.size(20.dp)
                                 )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = when (selectedMode) {
+                                        TranslatorMode.SPEAK -> strings.modeSpeak
+                                        TranslatorMode.CONVERSATION -> strings.modeConversation
+                                        TranslatorMode.TEXT_ONLY -> strings.modeTextOnly
+                                    },
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 15.sp,
+                                        fontFamily = VoxSansFamily
+                                    ),
+                                    color = VoxWhite,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Icon(
+                                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                                    contentDescription = null,
+                                    tint = VoxTextSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
+
+                            DropdownMenu(
+                                expanded = showModeMenu,
+                                onDismissRequest = { showModeMenu = false },
+                                containerColor = Color(0xEE10172A),
+                                border = BorderStroke(1.dp, VoxWhite.copy(alpha = 0.18f)),
+                                shape = RoundedCornerShape(24.dp),
+                                modifier = Modifier.testTag("translator_mode_menu")
+                            ) {
+                                val options = listOf(
+                                    Triple(TranslatorMode.SPEAK, strings.modeSpeak, Icons.Rounded.PhoneInTalk) to "mode_option_speak",
+                                    Triple(TranslatorMode.CONVERSATION, strings.modeConversation, Icons.Rounded.RecordVoiceOver) to "mode_option_conversation",
+                                    Triple(TranslatorMode.TEXT_ONLY, strings.modeTextOnly, Icons.Rounded.Keyboard) to "mode_option_text_only"
+                                )
+                                options.forEach { (triple, tag) ->
+                                    val (mode, label, icon) = triple
+                                    val isSelected = selectedMode == mode
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = label,
+                                                color = VoxWhite,
+                                                fontFamily = VoxSansFamily,
+                                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = icon,
+                                                contentDescription = null,
+                                                tint = if (isSelected) VoxBlueAccent else VoxTextSecondary
+                                            )
+                                        },
+                                        trailingIcon = {
+                                            if (isSelected) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Check,
+                                                    contentDescription = null,
+                                                    tint = VoxBlueAccent
+                                                )
+                                            }
+                                        },
+                                        onClick = {
+                                            showModeMenu = false
+                                            onSelectMode(mode)
+                                        },
+                                        modifier = Modifier.testTag(tag)
+                                    )
+                                }
+                            }
+                        }
+
+                        LiquidGlassCircleButton(
+                            onClick = onToggleKeyboard,
+                            contentDescription = strings.enterTextHint,
+                            size = 54.dp,
+                            glassColor = VoxDarkGrayElevated,
+                            glassAlpha = 0.85f,
+                            modifier = Modifier.testTag("toggle_text_input_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Keyboard,
+                                contentDescription = null,
+                                tint = VoxWhite,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
 
                         LiquidGlassPillButton(

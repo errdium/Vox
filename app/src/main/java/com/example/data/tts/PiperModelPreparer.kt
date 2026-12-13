@@ -49,6 +49,9 @@ object PiperModelPreparer {
 
         val sb = StringBuilder()
         for ((symbol, idElement) in phonemeMap) {
+            if (symbol.isEmpty() || symbol.contains('\n') || symbol.contains('\r')) {
+                continue
+            }
             val id = idElement.jsonArray.firstOrNull()?.jsonPrimitive?.intOrNull
                 ?: throw IllegalStateException("Invalid phoneme id entry for symbol '$symbol'")
             sb.append(symbol).append(' ').append(id).append('\n')
@@ -56,8 +59,9 @@ object PiperModelPreparer {
         tokensOutFile.writeText(sb.toString(), Charsets.UTF_8)
 
         val audioObj = root["audio"]?.jsonObject
-        val sampleRate = audioObj?.get("sample_rate")?.jsonPrimitive?.intOrNull ?: 22050
-        val numSpeakers = root["num_speakers"]?.jsonPrimitive?.intOrNull ?: 1
+        val rawSampleRate = audioObj?.get("sample_rate")?.jsonPrimitive?.intOrNull ?: 22050
+        val sampleRate = if (rawSampleRate in 8000..192000) rawSampleRate else 22050
+        val numSpeakers = (root["num_speakers"]?.jsonPrimitive?.intOrNull ?: 1).coerceAtLeast(1)
         val languageEnglish = root["language"]?.jsonObject
             ?.get("name_english")?.jsonPrimitive?.content ?: "English"
         val espeakVoice = root["espeak"]?.jsonObject
@@ -116,7 +120,11 @@ object PiperModelPreparer {
             raf.readFully(buf)
         }
         val tailText = String(buf, Charsets.ISO_8859_1)
-        return tailText.contains("comment") && tailText.contains("piper") && tailText.contains("sample_rate")
+        return tailText.contains("model_type") &&
+            tailText.contains("comment") &&
+            tailText.contains("piper") &&
+            tailText.contains("has_espeak") &&
+            tailText.contains("sample_rate")
     }
 
     private fun encodeMetadataProps(entries: List<Pair<String, String>>): ByteArray {

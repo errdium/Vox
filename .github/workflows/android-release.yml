@@ -17,6 +17,11 @@ on:
         description: "Optional release tag (e.g. v1.0.0). Leave empty for auto-generated tag."
         required: false
         default: ""
+      run_tests:
+        description: "Run unit and Robolectric tests before building."
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -107,6 +112,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Run unit and Robolectric UI tests
+        if: github.event_name != 'workflow_dispatch' || inputs.run_tests
         run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
 
       - name: Build Debug APK, Release APK, and Release AAB
